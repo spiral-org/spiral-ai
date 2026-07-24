@@ -1,0 +1,35 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Mention Plugin Config",
+  "type": "object",
+  "properties": {
+    "enabled": {
+      "type": "boolean",
+      "default": true
+    },
+    "reply": {
+      "type": "boolean",
+      "default": true,
+      "description": "Reply when mentioned"
+    },
+    "dmReply": {
+      "type": "boolean",
+      "default": true,
+      "description": "Reply to DMs"
+    },
+    "message": {
+      "type": "string",
+      "default": "Use `/help` or `{prefix}help` to see my commands!",
+      "description": "Reply message. Supports {user}, {prefix}, {bot}"
+    },
+    "embed": {
+      "type": "boolean",
+      "default": false,
+      "description": "Reply with an embed"
+    },
+    "embedColor": {
+      "type": "string",
+      "default": "#00FF00"
+    }
+  }
+}
