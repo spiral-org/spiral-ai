@@ -8,21 +8,30 @@ class SpiralRuntime {
     this.config = config || {};
     this.client = null;
     this.pluginManager = new SpiralPluginManager(this);
+    this.startTime = Date.now();
+    this._pluginsDir = path.join(process.cwd(), 'plugins');
   }
 
   async start() {
+    const t0 = Date.now();
+    console.log('[runtime] Starting Spiralcord v' + require('../package.json').version);
+
     this.client = new Client({ intents: this._resolveIntents() });
-
-    const pluginsDir = path.join(process.cwd(), 'plugins');
-    await this.pluginManager.loadPlugins(pluginsDir);
-
     this._bindEvents();
+
+    console.log('[runtime] Loading plugins...');
+    await this.pluginManager.loadPlugins(this._pluginsDir);
+
+    const pluginCount = this.pluginManager.getPlugins().length;
+    const commandCount = this.pluginManager.getAllCommands().size;
+    console.log(`[runtime] ${pluginCount} plugins, ${commandCount} commands loaded in ${Date.now() - t0}ms`);
 
     await this.client.login(this.config.token);
   }
 
   _resolveIntents() {
-    return (this.config.intents || ['Guilds', 'GuildMessages', 'MessageContent']).map(i => {
+    const intents = this.config.intents || ['Guilds', 'GuildMessages', 'MessageContent'];
+    return intents.map(i => {
       const map = {
         'Guilds': GatewayIntentBits.Guilds,
         'GuildMessages': GatewayIntentBits.GuildMessages,
@@ -37,8 +46,11 @@ class SpiralRuntime {
   }
 
   _bindEvents() {
+    this.client.removeAllListeners();
+
     this.client.on(Events.ClientReady, async () => {
-      console.log(`Logged in as ${this.client.user.tag}`);
+      console.log(`[runtime] Ready as ${this.client.user.tag} | ${this.client.guilds.cache.size} servers | ${this.client.users.cache.size} users`);
+
       await this.pluginManager.emitHook('bot_ready', {
         client: this.client,
         user: this.client.user,
@@ -75,10 +87,12 @@ class SpiralRuntime {
     });
 
     this.client.on(Events.GuildCreate, async (guild) => {
+      console.log(`[runtime] Joined: ${guild.name}`);
       await this.pluginManager.emitHook('guild_joined', { guild });
     });
 
     this.client.on(Events.GuildDelete, async (guild) => {
+      console.log(`[runtime] Left: ${guild.name}`);
       await this.pluginManager.emitHook('guild_left', { guild });
     });
 
@@ -106,13 +120,44 @@ class SpiralRuntime {
         message: reaction.message
       });
     });
+
+    this.client.on(Events.Error, (error) => {
+      console.error('[runtime] Error:', error.message);
+    });
+
+    process.on('unhandledRejection', (error) => {
+      console.error('[runtime] Unhandled:', error);
+    });
+  }
+
+  async restart() {
+    const t0 = Date.now();
+    console.log('[runtime] Restarting...');
+
+    await this.pluginManager.emitHook('bot_shutdown', { client: this.client });
+
+    this.client.destroy();
+    this.client.removeAllListeners();
+
+    this.client = new Client({ intents: this._resolveIntents() });
+    this._bindEvents();
+
+    await this.client.login(this.config.token);
+
+    console.log(`[runtime] Restarted in ${Date.now() - t0}ms`);
   }
 
   async stop() {
+    console.log('[runtime] Shutting down...');
     await this.pluginManager.emitHook('bot_shutdown', { client: this.client });
     if (this.client) {
       this.client.destroy();
     }
+    process.exit(0);
+  }
+
+  getUptime() {
+    return Date.now() - this.startTime;
   }
 
   getCommand(name) {

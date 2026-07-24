@@ -1,4 +1,5 @@
-const fs = require('fs');
+const fs = require('fs').promises;
+const fsSync = require('fs');
 const path = require('path');
 const EventEmitter = require('events');
 
@@ -12,33 +13,42 @@ class SpiralPluginManager extends EventEmitter {
     this.pluginConfigs = new Map();
     this.loadOrder = [];
     this.maxListeners = 50;
+    this._cache = new Map();
   }
 
   async loadPlugins(pluginsDir) {
-    if (!fs.existsSync(pluginsDir)) return;
+    try {
+      await fs.access(pluginsDir);
+    } catch {
+      return;
+    }
 
-    const pluginFolders = fs.readdirSync(pluginsDir);
+    const pluginFolders = await fs.readdir(pluginsDir);
     const manifests = [];
 
-    for (const folder of pluginFolders) {
+    const manifestPromises = pluginFolders.map(async (folder) => {
       const pluginPath = path.resolve(pluginsDir, folder);
       const manifestPath = path.join(pluginPath, 'plugin.json');
-
-      if (fs.existsSync(manifestPath)) {
-        try {
-          const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
-          manifests.push({ folder, pluginPath, manifest });
-        } catch (error) {
-          console.error(`Failed to load manifest ${folder}:`, error.message);
-        }
+      try {
+        await fs.access(manifestPath);
+        const data = await fs.readFile(manifestPath, 'utf-8');
+        return { folder, pluginPath, manifest: JSON.parse(data) };
+      } catch {
+        return null;
       }
+    });
+
+    const results = await Promise.all(manifestPromises);
+    for (const r of results) {
+      if (r) manifests.push(r);
     }
 
     const sorted = this.resolveDependencies(manifests);
 
-    for (const { folder, pluginPath, manifest } of sorted) {
-      await this.loadPlugin(folder, pluginPath, manifest);
-    }
+    const loadPromises = sorted.map(({ folder, pluginPath, manifest }) =>
+      this.loadPlugin(folder, pluginPath, manifest)
+    );
+    await Promise.all(loadPromises);
   }
 
   resolveDependencies(manifests) {
@@ -54,7 +64,7 @@ class SpiralPluginManager extends EventEmitter {
     const visit = (name) => {
       if (visited.has(name)) return;
       if (visiting.has(name)) {
-        console.error(`Circular dependency detected: ${name}`);
+        console.error(`[manager] Circular dependency: ${name}`);
         return;
       }
       visiting.add(name);
@@ -84,29 +94,14 @@ class SpiralPluginManager extends EventEmitter {
     const configSchemaPath = path.join(pluginPath, 'config.schema.json');
     const configPath = path.join(pluginPath, 'config.json');
 
-    const config = this.loadPluginConfig(configSchemaPath, configPath);
+    const [config, pluginModule] = await Promise.all([
+      this.loadPluginConfig(configSchemaPath, configPath),
+      this._loadModule(indexPath, dslPath, manifest)
+    ]);
+
+    if (!pluginModule) return;
+
     this.pluginConfigs.set(manifest.name, config);
-
-    let pluginModule = null;
-
-    if (fs.existsSync(indexPath)) {
-      try {
-        pluginModule = require(indexPath);
-      } catch (error) {
-        console.error(`Failed to load plugin ${folder}:`, error.message);
-        return;
-      }
-    } else if (fs.existsSync(dslPath)) {
-      try {
-        pluginModule = this.compileDSL(fs.readFileSync(dslPath, 'utf-8'), manifest);
-      } catch (error) {
-        console.error(`Failed to compile DSL for ${folder}:`, error.message);
-        return;
-      }
-    } else {
-      return;
-    }
-
     this.plugins.set(manifest.name, { manifest, module: pluginModule, path: pluginPath });
 
     if (pluginModule.init) {
@@ -131,7 +126,7 @@ class SpiralPluginManager extends EventEmitter {
           try {
             await handler(payload, this.runtime);
           } catch (error) {
-            console.error(`Error in hook ${hookName} from ${manifest.name}:`, error.message);
+            console.error(`[manager] Hook error ${hookName} from ${manifest.name}:`, error.message);
           }
         });
       }
@@ -142,7 +137,23 @@ class SpiralPluginManager extends EventEmitter {
     }
 
     this.loadOrder.push(manifest.name);
-    console.log(`Loaded plugin: [${manifest.name} v${manifest.version}]`);
+    console.log(`[manager] Loaded ${manifest.name} v${manifest.version}`);
+  }
+
+  async _loadModule(indexPath, dslPath, manifest) {
+    try {
+      await fs.access(indexPath);
+      delete require.cache[require.resolve(indexPath)];
+      return require(indexPath);
+    } catch {}
+
+    try {
+      await fs.access(dslPath);
+      const dslContent = await fs.readFile(dslPath, 'utf-8');
+      return this.compileDSL(dslContent, manifest);
+    } catch {}
+
+    return null;
   }
 
   registerCommand(pluginName, name, cmd) {
@@ -164,10 +175,10 @@ class SpiralPluginManager extends EventEmitter {
 
     if (registrations.length > 0) {
       const conflict = registrations[0];
-      console.warn(`Command "${name}" collision: ${conflict.plugin} vs ${pluginName}`);
+      console.warn(`[manager] Command "${name}" collision: ${conflict.plugin} vs ${pluginName}`);
 
       if (collisionPolicy === 'error') {
-        console.error(`Refusing to load ${pluginName}: command "${name}" already registered`);
+        console.error(`[manager] Refusing ${pluginName}: "${name}" already registered`);
         return;
       }
     }
@@ -226,7 +237,7 @@ class SpiralPluginManager extends EventEmitter {
       await cmd.handler(message, args, this.runtime);
       return true;
     } catch (error) {
-      console.error(`Error executing command ${name}:`, error);
+      console.error(`[manager] Error executing ${name}:`, error);
       await message.reply('An error occurred while executing this command.');
       return true;
     }
@@ -252,22 +263,18 @@ class SpiralPluginManager extends EventEmitter {
     return false;
   }
 
-  loadPluginConfig(schemaPath, configPath) {
+  async loadPluginConfig(schemaPath, configPath) {
     let config = {};
 
-    if (fs.existsSync(schemaPath)) {
-      try {
-        const schema = JSON.parse(fs.readFileSync(schemaPath, 'utf-8'));
-        config = this.extractDefaults(schema);
-      } catch (error) {}
-    }
+    try {
+      const schemaData = await fs.readFile(schemaPath, 'utf-8');
+      config = this.extractDefaults(JSON.parse(schemaData));
+    } catch {}
 
-    if (fs.existsSync(configPath)) {
-      try {
-        const overrides = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-        config = { ...config, ...overrides };
-      } catch (error) {}
-    }
+    try {
+      const configData = await fs.readFile(configPath, 'utf-8');
+      config = { ...config, ...JSON.parse(configData) };
+    } catch {}
 
     return config;
   }
@@ -316,19 +323,19 @@ class SpiralPluginManager extends EventEmitter {
 
       if (trimmed.startsWith('COMMAND ')) {
         if (currentBlock) {
-          this.processDSLBlock(currentBlock, blockLines, commands);
+          this._processDSLBlock(currentBlock, blockLines, commands);
           blockLines = [];
         }
         const match = trimmed.match(/COMMAND\s+(\S+)\s+"([^"]+)"/);
         if (match) {
-          currentBlock = { type: 'command', name: match[1], description: match[2], aliases: [], cooldown: 0, requiresArgs: null, requiresPermission: null, args: [], response: null, responsePool: null, embed: null };
+          currentBlock = { type: 'command', name: match[1], description: match[2], aliases: [], cooldown: 0, requiresArgs: null, requiresPermission: null, response: null, responsePool: null, embed: null };
         }
         continue;
       }
 
       if (trimmed === 'END') {
         if (currentBlock) {
-          this.processDSLBlock(currentBlock, blockLines, commands);
+          this._processDSLBlock(currentBlock, blockLines, commands);
           currentBlock = null;
           blockLines = [];
         }
@@ -341,61 +348,63 @@ class SpiralPluginManager extends EventEmitter {
     return { commands, init: async (config, runtime) => {} };
   }
 
-  processDSLBlock(block, lines, commands) {
-    if (block.type === 'command') {
-      for (const line of lines) {
-        if (line.startsWith('ALIASES ')) block.aliases = line.slice(8).split(',').map(a => a.trim());
-        else if (line.startsWith('COOLDOWN ')) block.cooldown = parseInt(line.slice(9)) * 1000;
-        else if (line.startsWith('REQUIRES_ARGS ')) block.requiresArgs = line.slice(14).replace(/^["']|["']$/g, '');
-        else if (line.startsWith('REQUIRES_PERMISSION ')) block.requiresPermission = line.slice(20);
-        else if (line.startsWith('RESPONSE ')) block.response = line.slice(9).replace(/^["']|["']$/g, '');
-        else if (line.startsWith('RESPONSE_POOL')) block.responsePool = [];
-        else if (line.startsWith('EMBED ')) {
-          const match = line.match(/EMBED\s+"([^"]+)"/);
-          block.embed = { color: match?.[1] || '#00FF00' };
-        }
-        else if (line.startsWith('TITLE ')) { if (block.embed) block.embed.title = line.slice(6).replace(/^["']|["']$/g, ''); }
-        else if (line.startsWith('DESCRIPTION ')) { if (block.embed) block.embed.description = line.slice(12).replace(/^["']|["']$/g, ''); }
-        else if (block.responsePool !== null && !line.startsWith('TITLE') && !line.startsWith('DESCRIPTION')) {
-          block.responsePool.push(line.replace(/^["']|["']$/g, ''));
-        }
+  _processDSLBlock(block, lines, commands) {
+    if (block.type !== 'command') return;
+
+    for (const line of lines) {
+      if (line.startsWith('ALIASES ')) block.aliases = line.slice(8).split(',').map(a => a.trim());
+      else if (line.startsWith('COOLDOWN ')) block.cooldown = parseInt(line.slice(9)) * 1000;
+      else if (line.startsWith('REQUIRES_ARGS ')) block.requiresArgs = line.slice(14).replace(/^["']|["']$/g, '');
+      else if (line.startsWith('REQUIRES_PERMISSION ')) block.requiresPermission = line.slice(20);
+      else if (line.startsWith('RESPONSE ')) block.response = line.slice(9).replace(/^["']|["']$/g, '');
+      else if (line.startsWith('RESPONSE_POOL')) block.responsePool = [];
+      else if (line.startsWith('EMBED ')) {
+        const match = line.match(/EMBED\s+"([^"]+)"/);
+        block.embed = { color: match?.[1] || '#00FF00' };
+      }
+      else if (line.startsWith('TITLE ')) { if (block.embed) block.embed.title = line.slice(6).replace(/^["']|["']$/g, ''); }
+      else if (line.startsWith('DESCRIPTION ')) { if (block.embed) block.embed.description = line.slice(12).replace(/^["']|["']$/g, ''); }
+      else if (block.responsePool !== null && !line.startsWith('TITLE') && !line.startsWith('DESCRIPTION')) {
+        block.responsePool.push(line.replace(/^["']|["']$/g, ''));
+      }
+    }
+
+    const blockRef = block;
+    const manager = this;
+    const handler = async (message, args, runtime) => {
+      if (blockRef.requiresArgs && (!args || args.length === 0)) return message.reply(blockRef.requiresArgs);
+      if (blockRef.requiresPermission && !message.member?.permissions.has(blockRef.requiresPermission)) {
+        return message.reply(`You need \`${blockRef.requiresPermission}\` permission.`);
       }
 
-      const blockRef = block;
-      const handler = async (message, args, runtime) => {
-        if (blockRef.requiresArgs && (!args || args.length === 0)) return message.reply(blockRef.requiresArgs);
-        if (blockRef.requiresPermission && !message.member?.permissions.has(blockRef.requiresPermission)) {
-          return message.reply(`You need \`${blockRef.requiresPermission}\` permission.`);
-        }
+      const ctxMap = new Map([
+        ['user.id', message.author.id], ['user.name', message.author.username],
+        ['channel.id', message.channel.id], ['guild.id', message.guild?.id || 'dm'],
+        ['guild.name', message.guild?.name || 'DM'], ['args', args.join(' ')]
+      ]);
 
-        const ctxMap = new Map([
-          ['user.id', message.author.id], ['user.name', message.author.username],
-          ['channel.id', message.channel.id], ['guild.id', message.guild?.id || 'dm'],
-          ['guild.name', message.guild?.name || 'DM'], ['args', args.join(' ')]
-        ]);
-
-        if (blockRef.response) return message.reply(this.resolveDSLVars(blockRef.response, ctxMap));
-        if (blockRef.responsePool && blockRef.responsePool.length > 0) {
-          const response = blockRef.responsePool[Math.floor(Math.random() * blockRef.responsePool.length)];
-          return message.reply(this.resolveDSLVars(response, ctxMap));
-        }
-        if (blockRef.embed) {
-          const embed = new (require('discord.js').EmbedBuilder)()
-            .setColor(this.resolveDSLVars(blockRef.embed.color, ctxMap))
-            .setTitle(this.resolveDSLVars(blockRef.embed.title || '', ctxMap))
-            .setDescription(this.resolveDSLVars(blockRef.embed.description || '', ctxMap));
-          return message.reply({ embeds: [embed] });
-        }
-      };
-
-      commands[blockRef.name] = { description: blockRef.description, execute: handler, slash: false };
-      for (const alias of blockRef.aliases) {
-        commands[alias] = { description: blockRef.description, execute: handler, slash: false };
+      if (blockRef.response) return message.reply(manager._resolveDSLVars(blockRef.response, ctxMap));
+      if (blockRef.responsePool && blockRef.responsePool.length > 0) {
+        const response = blockRef.responsePool[Math.floor(Math.random() * blockRef.responsePool.length)];
+        return message.reply(manager._resolveDSLVars(response, ctxMap));
       }
+      if (blockRef.embed) {
+        const { EmbedBuilder } = require('discord.js');
+        const embed = new EmbedBuilder()
+          .setColor(manager._resolveDSLVars(blockRef.embed.color, ctxMap))
+          .setTitle(manager._resolveDSLVars(blockRef.embed.title || '', ctxMap))
+          .setDescription(manager._resolveDSLVars(blockRef.embed.description || '', ctxMap));
+        return message.reply({ embeds: [embed] });
+      }
+    };
+
+    commands[blockRef.name] = { description: blockRef.description, execute: handler, slash: false };
+    for (const alias of blockRef.aliases) {
+      commands[alias] = { description: blockRef.description, execute: handler, slash: false };
     }
   }
 
-  resolveDSLVars(text, ctxMap) {
+  _resolveDSLVars(text, ctxMap) {
     if (!text) return '';
     return text.replace(/\{(\w+)\}/g, (match, key) => ctxMap.has(key) ? ctxMap.get(key) : match);
   }

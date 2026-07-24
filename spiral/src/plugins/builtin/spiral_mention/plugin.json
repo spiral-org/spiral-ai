@@ -1,9 +1,0 @@
-{
-  "name": "spiral_mention",
-  "version": "1.0.0",
-  "description": "Handles bot mention replies - configurable per plugin",
-  "builtin": true,
-  "priority": 10,
-  "collision_policy": "first-wins",
-  "hooks": ["message_received"]
-}

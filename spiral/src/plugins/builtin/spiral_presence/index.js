@@ -12,6 +12,7 @@ const STATUS_MAP = {
   'online': PresenceUpdateStatus.Online,
   'idle': PresenceUpdateStatus.Idle,
   'dnd': PresenceUpdateStatus.DoNotDisturb,
+  'offline': PresenceUpdateStatus.Offline,
   'invisible': PresenceUpdateStatus.Invisible
 };
 
@@ -24,17 +25,51 @@ module.exports = {
       const { client } = payload;
       const config = runtime.getPluginConfig('spiral_presence');
 
-      if (config.enabled === false) return;
+      if (!config || config.enabled === false) {
+        console.log('[presence] Plugin disabled or no config found');
+        return;
+      }
 
-      await setPresence(client, config);
+      try {
+        await setPresence(client, config);
+        console.log(`[presence] Set status to ${config.statusType || 'online'} with "${config.statusMessage || 'Spiral Bot'}"`);
+      } catch (error) {
+        console.error('[presence] Failed to set presence:', error.message);
+      }
 
       if (config.randomRotation && config.rotationMessages?.length > 0) {
-        startRotation(client, config);
+        startRotation(client, config, runtime);
       }
     }
   },
 
   api: {
+    setStatus: async (client, statusType, runtime) => {
+      const status = STATUS_MAP[statusType] || PresenceUpdateStatus.Online;
+      const config = runtime.getPluginConfig('spiral_presence') || {};
+
+      await client.user.setPresence({
+        activities: [{
+          type: ACTIVITY_MAP[config.activityType] || ActivityType.Playing,
+          name: config.statusMessage || 'Spiral Bot'
+        }],
+        status: status
+      });
+    },
+
+    setActivity: async (client, activityType, message, runtime) => {
+      const activity = ACTIVITY_MAP[activityType] || ActivityType.Playing;
+      const config = runtime.getPluginConfig('spiral_presence') || {};
+
+      await client.user.setPresence({
+        activities: [{
+          type: activity,
+          name: message || config.statusMessage || 'Spiral Bot'
+        }],
+        status: STATUS_MAP[config.statusType] || PresenceUpdateStatus.Online
+      });
+    },
+
     setCustomStatus: async (client, statusType, activityType, message, runtime) => {
       const activityTypeEnum = ACTIVITY_MAP[activityType] || ActivityType.Playing;
       const statusTypeEnum = STATUS_MAP[statusType] || PresenceUpdateStatus.Online;
@@ -47,20 +82,24 @@ module.exports = {
 
     rotateStatus: async (client, messages, runtime) => {
       if (rotationTimer) clearInterval(rotationTimer);
-      if (messages.length === 0) return;
+      if (!messages || messages.length === 0) return;
 
       rotationIndex = 0;
       rotationTimer = setInterval(async () => {
-        const config = runtime.getPluginConfig('spiral_presence');
-        await client.user.setPresence({
-          activities: [{
-            type: ACTIVITY_MAP[config.activityType] || ActivityType.Playing,
-            name: messages[rotationIndex]
-          }],
-          status: STATUS_MAP[config.statusType] || PresenceUpdateStatus.Online
-        });
-        rotationIndex = (rotationIndex + 1) % messages.length;
-      }, runtime.getPluginConfig('spiral_presence').rotationInterval || 30000);
+        try {
+          const config = runtime.getPluginConfig('spiral_presence') || {};
+          await client.user.setPresence({
+            activities: [{
+              type: ACTIVITY_MAP[config.activityType] || ActivityType.Playing,
+              name: messages[rotationIndex]
+            }],
+            status: STATUS_MAP[config.statusType] || PresenceUpdateStatus.Online
+          });
+          rotationIndex = (rotationIndex + 1) % messages.length;
+        } catch (error) {
+          console.error('[presence] Rotation error:', error.message);
+        }
+      }, runtime.getPluginConfig('spiral_presence')?.rotationInterval || 30000);
     },
 
     stopRotation: () => {
@@ -72,8 +111,8 @@ module.exports = {
 
     getStatus: (client) => {
       return {
-        status: client.user.presence?.status,
-        activities: client.user.presence?.activities
+        status: client.user.presence?.status || 'offline',
+        activities: client.user.presence?.activities || []
       };
     }
   }
@@ -98,20 +137,24 @@ async function setPresence(client, config) {
   });
 }
 
-function startRotation(client, config) {
+function startRotation(client, config, runtime) {
   if (rotationTimer) clearInterval(rotationTimer);
 
   rotationIndex = 0;
   const messages = config.rotationMessages;
 
   rotationTimer = setInterval(async () => {
-    await client.user.setPresence({
-      activities: [{
-        type: ACTIVITY_MAP[config.activityType] || ActivityType.Playing,
-        name: messages[rotationIndex]
-      }],
-      status: STATUS_MAP[config.statusType] || PresenceUpdateStatus.Online
-    });
-    rotationIndex = (rotationIndex + 1) % messages.length;
+    try {
+      await client.user.setPresence({
+        activities: [{
+          type: ACTIVITY_MAP[config.activityType] || ActivityType.Playing,
+          name: messages[rotationIndex]
+        }],
+        status: STATUS_MAP[config.statusType] || PresenceUpdateStatus.Online
+      });
+      rotationIndex = (rotationIndex + 1) % messages.length;
+    } catch (error) {
+      console.error('[presence] Rotation error:', error.message);
+    }
   }, config.rotationInterval || 30000);
 }

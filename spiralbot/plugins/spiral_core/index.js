@@ -1,5 +1,13 @@
 const { EmbedBuilder } = require('discord.js');
 
+function formatUptime(ms) {
+  const seconds = Math.floor((ms / 1000) % 60);
+  const minutes = Math.floor((ms / 1000 / 60) % 60);
+  const hours = Math.floor((ms / 1000 / 60 / 60) % 24);
+  const days = Math.floor(ms / 1000 / 60 / 60 / 24);
+  return `${days}d ${hours}h ${minutes}m ${seconds}s`;
+}
+
 module.exports = {
   commands: {
     help: {
@@ -64,7 +72,7 @@ module.exports = {
     info: {
       description: 'Show bot information',
       execute: async (message, args, runtime) => {
-        const uptime = runtime.formatUptime(runtime.client.uptime);
+        const uptime = formatUptime(runtime.client.uptime);
         const embed = new EmbedBuilder()
           .setColor('#00FF00')
           .setTitle('Spiral Bot Info')
@@ -197,6 +205,38 @@ module.exports = {
         } catch (error) {
           return message.reply('Failed to ban user.');
         }
+      }
+    },
+
+    restart: {
+      description: 'Restart the bot without stopping the process',
+      execute: async (message, args, runtime) => {
+        if (!message.member.permissions.has('ADMINISTRATOR')) {
+          return message.reply('You need `Administrator` permission.');
+        }
+
+        const sent = await message.reply('Restarting bot...');
+
+        try {
+          await runtime.restart();
+          await sent.edit('Bot restarted successfully!');
+        } catch (error) {
+          console.error('[restart] Failed:', error.message);
+          await sent.edit('Failed to restart bot. Check console for errors.');
+        }
+      }
+    },
+
+    shutdown: {
+      description: 'Stop the bot completely',
+      execute: async (message, args, runtime) => {
+        if (!message.member.permissions.has('ADMINISTRATOR')) {
+          return message.reply('You need `Administrator` permission.');
+        }
+
+        await message.reply('Shutting down...');
+        await runtime.stop();
+        process.exit(0);
       }
     }
   }
