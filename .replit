@@ -1,22 +1,5 @@
-modules = ["nodejs-20"]
 [nix]
 channel = "stable-25_05"
 
 [agent]
 expertMode = true
-
-[[ports]]
-run = cd spiralbot && spiral run
-
-localPort = 3000
-externalPort = 80
-[workflows]
-
-[[workflows.workflow]]
-name = "run"
-mode = "sequential"
-author = 45696768
-
-[[workflows.workflow.tasks]]
-task = "shell.exec"
-args = "cd spiralbot && spiral web"
