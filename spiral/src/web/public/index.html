@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Spiralcord - Plugin Manager</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', sans-serif; background: #0d1117; color: #c9d1d9; min-height: 100vh; }
+        .header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 20px; display: flex; justify-content: space-between; align-items: center; }
+        .header h1 { font-size: 22px; }
+        .status { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+        .status-dot { width: 10px; height: 10px; border-radius: 50%; background: #ff4444; }
+        .status-dot.online { background: #00ff00; }
+        .container { display: flex; height: calc(100vh - 70px); }
+        .sidebar { width: 280px; background: #161b22; padding: 15px; overflow-y: auto; border-right: 1px solid #30363d; }
+        .main { flex: 1; padding: 20px; overflow-y: auto; }
+        .section-title { color: #667eea; font-size: 14px; margin: 15px 0 8px; text-transform: uppercase; letter-spacing: 1px; }
+        .plugin-card { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 12px; margin-bottom: 8px; cursor: pointer; transition: border-color 0.2s; }
+        .plugin-card:hover { border-color: #667eea; }
+        .plugin-card.active { border-color: #667eea; background: #1c2333; }
+        .plugin-card .name { font-weight: 600; color: #c9d1d9; }
+        .plugin-card .desc { font-size: 12px; color: #8b949e; margin-top: 3px; }
+        .plugin-card .meta { display: flex; gap: 10px; margin-top: 5px; font-size: 11px; }
+        .plugin-card .badge { padding: 2px 6px; border-radius: 3px; font-size: 10px; }
+        .badge-builtin { background: #1f6feb33; color: #58a6ff; }
+        .badge-user { background: #23883333; color: #3fb950; }
+        .badge-enabled { background: #23883333; color: #3fb950; }
+        .badge-disabled { background: #da363433; color: #f85149; }
+        .detail-panel { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 20px; }
+        .detail-panel h2 { color: #667eea; margin-bottom: 15px; }
+        .detail-panel h3 { color: #c9d1d9; font-size: 16px; margin: 15px 0 8px; }
+        .form-group { margin-bottom: 12px; }
+        .form-group label { display: block; margin-bottom: 4px; color: #8b949e; font-size: 13px; }
+        .form-group input, .form-group select, .form-group textarea { width: 100%; padding: 8px 12px; background: #0d1117; border: 1px solid #30363d; border-radius: 5px; color: #c9d1d9; font-size: 14px; }
+        .form-group textarea { min-height: 80px; font-family: monospace; }
+        .btn { padding: 8px 16px; border: none; border-radius: 5px; cursor: pointer; font-size: 13px; transition: opacity 0.2s; }
+        .btn:hover { opacity: 0.8; }
+        .btn-primary { background: #667eea; color: #fff; }
+        .btn-success { background: #238636; color: #fff; }
+        .btn-danger { background: #da3634; color: #fff; }
+        .btn-group { display: flex; gap: 8px; margin-top: 15px; }
+        .cmd-list { margin-top: 10px; }
+        .cmd-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; background: #0d1117; border-radius: 5px; margin-top: 5px; }
+        .cmd-item .cmd-name { font-family: monospace; color: #667eea; }
+        .cmd-item .cmd-desc { color: #8b949e; font-size: 12px; }
+        .config-form { margin-top: 15px; }
+        .config-item { display: flex; justify-content: space-between; align-items: center; padding: 10px; background: #0d1117; border-radius: 5px; margin-top: 5px; }
+        .config-item .config-key { font-family: monospace; color: #58a6ff; }
+        .config-item .config-value { display: flex; gap: 10px; align-items: center; }
+        .config-item input { width: 150px; padding: 4px 8px; background: #161b22; border: 1px solid #30363d; border-radius: 3px; color: #c9d1d9; }
+        .empty-state { text-align: center; padding: 40px; color: #8b949e; }
+        .empty-state h3 { margin-bottom: 10px; }
+        .tabs { display: flex; gap: 5px; margin-bottom: 15px; }
+        .tab { padding: 6px 12px; background: #161b22; border: 1px solid #30363d; border-radius: 5px; cursor: pointer; font-size: 13px; }
+        .tab.active { background: #667eea; border-color: #667eea; }
+        .tab:hover { border-color: #667eea; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>🌀 Spiralcord - Plugin Manager</h1>
+        <div class="status">
+            <div class="status-dot" id="statusDot"></div>
+            <span id="statusText">Disconnected</span>
+        </div>
+    </div>
+
+    <div class="container">
+        <div class="sidebar">
+            <div class="section-title">Builtin Plugins</div>
+            <div id="builtinPlugins"></div>
+            <div class="section-title">User Plugins</div>
+            <div id="userPlugins"></div>
+        </div>
+
+        <div class="main">
+            <div id="emptyState" class="empty-state">
+                <h3>Select a plugin to view details</h3>
+                <p>Choose a plugin from the sidebar to configure it</p>
+            </div>
+
+            <div id="pluginDetail" style="display: none;">
+                <div class="detail-panel">
+                    <div style="display: flex; justify-content: space-between; align-items: start;">
+                        <div>
+                            <h2 id="pluginName"></h2>
+                            <p id="pluginDesc" style="color: #8b949e;"></p>
+                        </div>
+                        <div class="btn-group" style="margin: 0;">
+                            <button class="btn btn-success" id="enableBtn" onclick="togglePlugin()">Enable</button>
+                        </div>
+                    </div>
+
+                    <div class="tabs">
+                        <div class="tab active" onclick="showTab('commands')">Commands</div>
+                        <div class="tab" onclick="showTab('config')">Configuration</div>
+                        <div class="tab" onclick="showTab('info')">Info</div>
+                    </div>
+
+                    <div id="commandsTab">
+                        <h3>Commands</h3>
+                        <div id="commandsList" class="cmd-list"></div>
+                    </div>
+
+                    <div id="configTab" style="display: none;">
+                        <h3>Configuration</h3>
+                        <div id="configForm" class="config-form"></div>
+                        <button class="btn btn-primary" onclick="savePluginConfig()" style="margin-top: 10px;">Save Config</button>
+                    </div>
+
+                    <div id="infoTab" style="display: none;">
+                        <h3>Plugin Info</h3>
+                        <div id="pluginInfo"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let plugins = [];
+        let selectedPlugin = null;
+        let pluginConfig = {};
+        let configSchema = null;
+
+        async function init() {
+            await loadPlugins();
+            updateStatus();
+        }
+
+        async function loadPlugins() {
+            try {
+                const response = await fetch('/api/plugins');
+                const data = await response.json();
+                if (data.success) {
+                    plugins = data.plugins;
+                    renderPluginLists();
+                }
+            } catch (error) {
+                console.error('Failed to load plugins:', error);
+            }
+        }
+
+        function renderPluginLists() {
+            const builtin = document.getElementById('builtinPlugins');
+            const user = document.getElementById('userPlugins');
+            const config = window.spiralConfig || {};
+
+            builtin.innerHTML = '';
+            user.innerHTML = '';
+
+            plugins.forEach(p => {
+                const isEnabled = !config.enabledPlugins || config.enabledPlugins.includes(p.name);
+                const card = document.createElement('div');
+                card.className = 'plugin-card';
+                card.onclick = () => selectPlugin(p);
+                card.innerHTML = `
+                    <div class="name">${p.name}</div>
+                    <div class="desc">${p.description}</div>
+                    <div class="meta">
+                        <span class="badge badge-${p.builtin ? 'builtin' : 'user'}">${p.builtin ? 'builtin' : 'user'}</span>
+                        <span class="badge badge-${isEnabled ? 'enabled' : 'disabled'}">${isEnabled ? 'enabled' : 'disabled'}</span>
+                        <span>v${p.version}</span>
+                    </div>
+                `;
+
+                if (p.builtin) {
+                    builtin.appendChild(card);
+                } else {
+                    user.appendChild(card);
+                }
+            });
+        }
+
+        async function selectPlugin(plugin) {
+            selectedPlugin = plugin;
+            document.getElementById('emptyState').style.display = 'none';
+            document.getElementById('pluginDetail').style.display = 'block';
+
+            document.querySelectorAll('.plugin-card').forEach(c => c.classList.remove('active'));
+            event.currentTarget.classList.add('active');
+
+            document.getElementById('pluginName').textContent = plugin.name;
+            document.getElementById('pluginDesc').textContent = plugin.description;
+
+            const config = window.spiralConfig || {};
+            const isEnabled = !config.enabledPlugins || config.enabledPlugins.includes(plugin.name);
+            const btn = document.getElementById('enableBtn');
+            btn.textContent = isEnabled ? 'Disable' : 'Enable';
+            btn.className = `btn ${isEnabled ? 'btn-danger' : 'btn-success'}`;
+
+            try {
+                const response = await fetch(`/api/plugins/${plugin.name}`);
+                const data = await response.json();
+                if (data.success) {
+                    configSchema = data.configSchema;
+                    pluginConfig = data.config || {};
+                    renderCommands(data.manifest.commands || {});
+                    renderConfig();
+                    renderInfo(data.manifest);
+                }
+            } catch (error) {
+                console.error('Failed to load plugin details:', error);
+            }
+
+            showTab('commands');
+        }
+
+        function renderCommands(commands) {
+            const list = document.getElementById('commandsList');
+            list.innerHTML = '';
+
+            Object.entries(commands).forEach(([name, cmd]) => {
+                const item = document.createElement('div');
+                item.className = 'cmd-item';
+                item.innerHTML = `
+                    <span class="cmd-name">!${name}</span>
+                    <span class="cmd-desc">${cmd.description}</span>
+                `;
+                list.appendChild(item);
+            });
+        }
+
+        function renderConfig() {
+            const form = document.getElementById('configForm');
+            form.innerHTML = '';
+
+            if (!configSchema || !configSchema.properties) {
+                form.innerHTML = '<p style="color: #8b949e;">No configuration options available</p>';
+                return;
+            }
+
+            Object.entries(configSchema.properties).forEach(([key, prop]) => {
+                const item = document.createElement('div');
+                item.className = 'config-item';
+                const value = pluginConfig[key] !== undefined ? pluginConfig[key] : prop.default;
+                item.innerHTML = `
+                    <div>
+                        <div class="config-key">${key}</div>
+                        <div style="font-size: 11px; color: #8b949e;">${prop.description || ''}</div>
+                    </div>
+                    <div class="config-value">
+                        <input type="${prop.type === 'number' ? 'number' : 'text'}" 
+                               id="config_${key}" 
+                               value="${value !== undefined ? value : ''}"
+                               data-key="${key}">
+                    </div>
+                `;
+                form.appendChild(item);
+            });
+        }
+
+        function renderInfo(manifest) {
+            const info = document.getElementById('pluginInfo');
+            info.innerHTML = `
+                <div class="config-item"><span class="config-key">Name</span><span>${manifest.name}</span></div>
+                <div class="config-item"><span class="config-key">Version</span><span>${manifest.version}</span></div>
+                <div class="config-item"><span class="config-key">Description</span><span>${manifest.description}</span></div>
+                <div class="config-item"><span class="config-key">Commands</span><span>${Object.keys(manifest.commands || {}).length}</span></div>
+            `;
+        }
+
+        function showTab(tab) {
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            event.currentTarget?.classList?.add('active');
+
+            document.getElementById('commandsTab').style.display = tab === 'commands' ? 'block' : 'none';
+            document.getElementById('configTab').style.display = tab === 'config' ? 'block' : 'none';
+            document.getElementById('infoTab').style.display = tab === 'info' ? 'block' : 'none';
+        }
+
+        async function savePluginConfig() {
+            if (!selectedPlugin) return;
+
+            const inputs = document.querySelectorAll('#configForm input');
+            const config = {};
+            inputs.forEach(input => {
+                const key = input.dataset.key;
+                const value = input.type === 'number' ? Number(input.value) : input.value;
+                config[key] = value;
+            });
+
+            try {
+                await fetch(`/api/plugins/${selectedPlugin.name}/config`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ config })
+                });
+                alert('Config saved!');
+            } catch (error) {
+                alert('Failed to save config');
+            }
+        }
+
+        async function togglePlugin() {
+            if (!selectedPlugin) return;
+
+            const configPath = '/api/config';
+            const response = await fetch(configPath);
+            const data = await response.json();
+            const config = data.config || {};
+
+            if (!config.enabledPlugins) config.enabledPlugins = plugins.map(p => p.name);
+
+            if (config.enabledPlugins.includes(selectedPlugin.name)) {
+                config.enabledPlugins = config.enabledPlugins.filter(p => p !== selectedPlugin.name);
+            } else {
+                config.enabledPlugins.push(selectedPlugin.name);
+            }
+
+            window.spiralConfig = config;
+
+            await fetch(configPath, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ config })
+            });
+
+            renderPluginLists();
+            selectPlugin(selectedPlugin);
+        }
+
+        async function updateStatus() {
+            try {
+                const response = await fetch('/api/status');
+                const data = await response.json();
+                const dot = document.getElementById('statusDot');
+                const text = document.getElementById('statusText');
+                if (data.running) {
+                    dot.classList.add('online');
+                    text.textContent = 'Running';
+                } else {
+                    dot.classList.remove('online');
+                    text.textContent = 'Stopped';
+                }
+            } catch (error) {
+                console.error('Failed to update status:', error);
+            }
+        }
+
+        async function loadConfig() {
+            try {
+                const response = await fetch('/api/config');
+                const data = await response.json();
+                window.spiralConfig = data.config || {};
+                renderPluginLists();
+            } catch (error) {
+                console.error('Failed to load config:', error);
+            }
+        }
+
+        loadConfig();
+        init();
+        setInterval(updateStatus, 5000);
+    </script>
+</body>
+</html>

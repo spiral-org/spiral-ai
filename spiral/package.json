@@ -1,0 +1,35 @@
+{
+  "name": "spiralcord",
+  "version": "1.0.0",
+  "description": "Spiralcord - Discord Bot Runtime & Maker with Plugin System",
+  "main": "src/index.js",
+  "bin": {
+    "spiral": "./bin/spiral.js"
+  },
+  "scripts": {
+    "start": "node bin/spiral.js"
+  },
+  "keywords": [
+    "discord",
+    "bot",
+    "runtime",
+    "plugin",
+    "spiralcord",
+    "discord-bot",
+    "bot-framework"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "commander": "^12.1.0",
+    "discord.js": "^14.16.3",
+    "express": "^4.21.0"
+  },
+  "engines": {
+    "node": ">=16.0.0"
+  },
+  "files": [
+    "bin/",
+    "src/"
+  ]
+}

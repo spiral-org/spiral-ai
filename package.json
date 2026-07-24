@@ -1,0 +1,7 @@
+{
+  "name": "spiral-workspace",
+  "private": true,
+  "pnpm": {
+    "packages": ["spiral", "spiralbot"]
+  }
+}
