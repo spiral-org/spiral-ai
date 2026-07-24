@@ -10,7 +10,7 @@ const program = new Command();
 program
   .name('spiral')
   .description('Spiralcord - Discord Bot Runtime & Maker')
-  .version('2.0.0');
+  .version(require('../package.json').version);
 
 program
   .command('install <repo>')
