@@ -3,13 +3,117 @@ const fs = require('fs');
 const path = require('path');
 const SpiralPluginManager = require('./plugins/manager');
 
+class SpiralDB {
+  constructor(filePath) {
+    this.filePath = filePath;
+    this.data = {};
+    this._load();
+  }
+
+  _load() {
+    try {
+      if (fs.existsSync(this.filePath)) {
+        this.data = JSON.parse(fs.readFileSync(this.filePath, 'utf-8'));
+      }
+    } catch { this.data = {}; }
+  }
+
+  _save() {
+    try {
+      const dir = path.dirname(this.filePath);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(this.filePath, JSON.stringify(this.data, null, 2));
+    } catch (e) {
+      console.error('[db] Save error:', e.message);
+    }
+  }
+
+  get(key, defaultValue = null) {
+    if (key == null || typeof key !== 'string') return defaultValue;
+    const keys = key.split('.');
+    let val = this.data;
+    for (const k of keys) {
+      if (val === null || val === undefined || typeof val !== 'object') return defaultValue;
+      val = val[k];
+    }
+    return val !== undefined ? val : defaultValue;
+  }
+
+  set(key, value) {
+    if (key == null || typeof key !== 'string') return value;
+    const keys = key.split('.');
+    let obj = this.data;
+    for (let i = 0; i < keys.length - 1; i++) {
+      if (obj[keys[i]] !== undefined && typeof obj[keys[i]] !== 'object') {
+        console.warn(`[db] Overwriting non-object at key "${keys.slice(0, i + 1).join('.')}"`);
+      }
+      if (!obj[keys[i]] || typeof obj[keys[i]] !== 'object') obj[keys[i]] = {};
+      obj = obj[keys[i]];
+    }
+    obj[keys[keys.length - 1]] = value;
+    this._save();
+    return value;
+  }
+
+  add(key, amount) {
+    if (typeof amount !== 'number' || isNaN(amount)) {
+      console.warn(`[db] add() received non-numeric amount: ${amount}`);
+      amount = 0;
+    }
+    const current = this.get(key, 0);
+    const newVal = (typeof current === 'number' ? current : 0) + amount;
+    this.set(key, newVal);
+    return newVal;
+  }
+
+  delete(key) {
+    if (key == null || typeof key !== 'string') return false;
+    const keys = key.split('.');
+    let obj = this.data;
+    for (let i = 0; i < keys.length - 1; i++) {
+      if (!obj[keys[i]] || typeof obj[keys[i]] !== 'object') return false;
+      obj = obj[keys[i]];
+    }
+    const existed = keys[keys.length - 1] in obj;
+    delete obj[keys[keys.length - 1]];
+    this._save();
+    return existed;
+  }
+
+  has(key) {
+    if (key == null || typeof key !== 'string') return false;
+    const keys = key.split('.');
+    let val = this.data;
+    for (const k of keys) {
+      if (val === null || val === undefined || typeof val !== 'object') return false;
+      if (!(k in val)) return false;
+      val = val[k];
+    }
+    return true;
+  }
+
+  all() {
+    return { ...this.data };
+  }
+
+  clear() {
+    this.data = {};
+    this._save();
+  }
+}
+
 class SpiralRuntime {
   constructor(config) {
     this.config = config || {};
+    if (!this.config.token || typeof this.config.token !== 'string') {
+      throw new Error('Bot token is required. Set it in spiral.json');
+    }
     this.client = null;
     this.pluginManager = new SpiralPluginManager(this);
     this.startTime = Date.now();
     this._pluginsDir = path.join(process.cwd(), 'plugins');
+    this._unhandledHandler = null;
+    this.db = new SpiralDB(path.join(process.cwd(), 'data.json'));
   }
 
   async start() {
@@ -31,22 +135,27 @@ class SpiralRuntime {
 
   _resolveIntents() {
     const intents = this.config.intents || ['Guilds', 'GuildMessages', 'MessageContent'];
+    const map = {
+      'Guilds': GatewayIntentBits.Guilds,
+      'GuildMessages': GatewayIntentBits.GuildMessages,
+      'MessageContent': GatewayIntentBits.MessageContent,
+      'GuildMembers': GatewayIntentBits.GuildMembers,
+      'GuildVoiceStates': GatewayIntentBits.GuildVoiceStates,
+      'DirectMessages': GatewayIntentBits.DirectMessages,
+      'GuildPresences': GatewayIntentBits.GuildPresences
+    };
     return intents.map(i => {
-      const map = {
-        'Guilds': GatewayIntentBits.Guilds,
-        'GuildMessages': GatewayIntentBits.GuildMessages,
-        'MessageContent': GatewayIntentBits.MessageContent,
-        'GuildMembers': GatewayIntentBits.GuildMembers,
-        'GuildVoiceStates': GatewayIntentBits.GuildVoiceStates,
-        'DirectMessages': GatewayIntentBits.DirectMessages,
-        'GuildPresences': GatewayIntentBits.GuildPresences
-      };
-      return map[i] || GatewayIntentBits.Guilds;
+      if (map[i] !== undefined) return map[i];
+      console.warn(`[runtime] Unknown intent "${i}", defaulting to Guilds`);
+      return GatewayIntentBits.Guilds;
     });
   }
 
   _bindEvents() {
     this.client.removeAllListeners();
+    if (this._unhandledHandler) {
+      process.removeListener('unhandledRejection', this._unhandledHandler);
+    }
 
     this.client.on(Events.ClientReady, async () => {
       console.log(`[runtime] Ready as ${this.client.user.tag} | ${this.client.guilds.cache.size} servers | ${this.client.users.cache.size} users`);
@@ -106,6 +215,12 @@ class SpiralRuntime {
     });
 
     this.client.on(Events.MessageReactionAdd, async (reaction, user) => {
+      if (reaction.partial) {
+        try { await reaction.fetch(); } catch { return; }
+      }
+      if (user.partial) {
+        try { await user.fetch(); } catch { return; }
+      }
       await this.pluginManager.emitHook('reaction_add', {
         reaction,
         user,
@@ -114,6 +229,12 @@ class SpiralRuntime {
     });
 
     this.client.on(Events.MessageReactionRemove, async (reaction, user) => {
+      if (reaction.partial) {
+        try { await reaction.fetch(); } catch { return; }
+      }
+      if (user.partial) {
+        try { await user.fetch(); } catch { return; }
+      }
       await this.pluginManager.emitHook('reaction_remove', {
         reaction,
         user,
@@ -125,35 +246,49 @@ class SpiralRuntime {
       console.error('[runtime] Error:', error.message);
     });
 
-    process.on('unhandledRejection', (error) => {
+    this._unhandledHandler = (error) => {
       console.error('[runtime] Unhandled:', error);
-    });
+    };
+    process.on('unhandledRejection', this._unhandledHandler);
   }
 
   async restart() {
     const t0 = Date.now();
     console.log('[runtime] Restarting...');
 
-    await this.pluginManager.emitHook('bot_shutdown', { client: this.client });
+    try {
+      await this.pluginManager.emitHook('bot_shutdown', { client: this.client });
+    } catch {}
 
-    this.client.destroy();
-    this.client.removeAllListeners();
+    try {
+      if (this.client) this.client.destroy();
+    } catch {}
+    if (this.client) this.client.removeAllListeners();
 
     this.client = new Client({ intents: this._resolveIntents() });
     this._bindEvents();
 
-    await this.client.login(this.config.token);
-
-    console.log(`[runtime] Restarted in ${Date.now() - t0}ms`);
+    try {
+      await this.pluginManager.loadPlugins(this._pluginsDir);
+      await this.client.login(this.config.token);
+      console.log(`[runtime] Restarted in ${Date.now() - t0}ms`);
+    } catch (error) {
+      console.error('[runtime] Restart failed:', error.message);
+      throw error;
+    }
   }
 
   async stop() {
     console.log('[runtime] Shutting down...');
-    await this.pluginManager.emitHook('bot_shutdown', { client: this.client });
+    try {
+      await this.pluginManager.emitHook('bot_shutdown', { client: this.client });
+    } catch {}
     if (this.client) {
-      this.client.destroy();
+      try { this.client.destroy(); } catch {}
     }
-    process.exit(0);
+    if (this._unhandledHandler) {
+      process.removeListener('unhandledRejection', this._unhandledHandler);
+    }
   }
 
   getUptime() {

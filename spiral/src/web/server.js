@@ -10,10 +10,31 @@ class SpiralWeb {
     this.server = http.createServer(this.app);
     this.port = process.env.PORT || 3000;
 
-    this.app.use(express.json());
+    this.app.use(express.json({ limit: '1mb' }));
+
+    this.app.use((req, res, next) => {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('X-Frame-Options', 'DENY');
+      res.setHeader('X-XSS-Protection', '1; mode=block');
+      next();
+    });
+
     this.app.use(express.static(path.join(__dirname, 'public')));
 
     this.setupRoutes();
+  }
+
+  _sanitizeName(name) {
+    if (!name || typeof name !== 'string') return null;
+    const sanitized = name.replace(/[^a-zA-Z0-9_-]/g, '');
+    if (sanitized !== name || sanitized.length === 0 || sanitized.length > 100) return null;
+    if (sanitized.includes('..') || sanitized.startsWith('.')) return null;
+    return sanitized;
+  }
+
+  _sanitizeError(error) {
+    const msg = error.message || String(error);
+    return msg.replace(/\/[^\s:]+/g, '[path]');
   }
 
   setupRoutes() {
@@ -27,65 +48,57 @@ class SpiralWeb {
           res.json({ success: true, config: {} });
         }
       } catch (error) {
-        res.status(500).json({ success: false, error: error.message });
+        res.status(500).json({ success: false, error: this._sanitizeError(error) });
       }
     });
 
     this.app.post('/api/config', (req, res) => {
       try {
         const { config } = req.body;
+        if (!config || typeof config !== 'object' || Array.isArray(config)) {
+          return res.status(400).json({ success: false, error: 'Config must be a JSON object' });
+        }
         const configPath = path.join(process.cwd(), 'spiral.json');
         fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
         res.json({ success: true });
       } catch (error) {
-        res.status(500).json({ success: false, error: error.message });
+        res.status(500).json({ success: false, error: this._sanitizeError(error) });
       }
     });
 
     this.app.get('/api/plugins', (req, res) => {
       try {
         const pluginsDir = path.join(process.cwd(), 'plugins');
-        const builtinDir = path.join(__dirname, '..', 'plugins', 'builtin');
-
         const plugins = [];
 
-        if (fs.existsSync(builtinDir)) {
-          const folders = fs.readdirSync(builtinDir);
-          for (const folder of folders) {
-            const manifestPath = path.join(builtinDir, folder, 'plugin.json');
-            if (fs.existsSync(manifestPath)) {
-              const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
-              plugins.push({ ...manifest, builtin: true, source: 'builtin' });
-            }
-          }
-        }
-
         if (fs.existsSync(pluginsDir)) {
-          const folders = fs.readdirSync(pluginsDir);
+          const entries = fs.readdirSync(pluginsDir, { withFileTypes: true });
+          const folders = entries.filter(e => e.isDirectory() && !e.name.startsWith('.'));
           for (const folder of folders) {
-            const manifestPath = path.join(pluginsDir, folder, 'plugin.json');
-            if (fs.existsSync(manifestPath)) {
-              const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
-              plugins.push({ ...manifest, builtin: false, source: 'user' });
-            }
+            try {
+              const manifestPath = path.join(pluginsDir, folder.name, 'plugin.json');
+              if (fs.existsSync(manifestPath)) {
+                const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+                plugins.push({ ...manifest, builtin: false, source: 'user' });
+              }
+            } catch {}
           }
         }
 
         res.json({ success: true, plugins });
       } catch (error) {
-        res.status(500).json({ success: false, error: error.message });
+        res.status(500).json({ success: false, error: this._sanitizeError(error) });
       }
     });
 
     this.app.get('/api/plugins/:name', (req, res) => {
       try {
-        const name = req.params.name;
-        let pluginPath = path.join(__dirname, '..', 'plugins', 'builtin', name);
-
-        if (!fs.existsSync(pluginPath)) {
-          pluginPath = path.join(process.cwd(), 'plugins', name);
+        const name = this._sanitizeName(req.params.name);
+        if (!name) {
+          return res.status(400).json({ success: false, error: 'Invalid plugin name' });
         }
 
+        const pluginPath = path.join(process.cwd(), 'plugins', name);
         if (!fs.existsSync(pluginPath)) {
           return res.status(404).json({ success: false, error: 'Plugin not found' });
         }
@@ -106,20 +119,23 @@ class SpiralWeb {
 
         res.json({ success: true, manifest, configSchema, config });
       } catch (error) {
-        res.status(500).json({ success: false, error: error.message });
+        res.status(500).json({ success: false, error: this._sanitizeError(error) });
       }
     });
 
     this.app.put('/api/plugins/:name/config', (req, res) => {
       try {
-        const name = req.params.name;
-        const { config } = req.body;
-
-        let pluginPath = path.join(__dirname, '..', 'plugins', 'builtin', name);
-        if (!fs.existsSync(pluginPath)) {
-          pluginPath = path.join(process.cwd(), 'plugins', name);
+        const name = this._sanitizeName(req.params.name);
+        if (!name) {
+          return res.status(400).json({ success: false, error: 'Invalid plugin name' });
         }
 
+        const { config } = req.body;
+        if (!config || typeof config !== 'object' || Array.isArray(config)) {
+          return res.status(400).json({ success: false, error: 'Config must be a JSON object' });
+        }
+
+        const pluginPath = path.join(process.cwd(), 'plugins', name);
         if (!fs.existsSync(pluginPath)) {
           return res.status(404).json({ success: false, error: 'Plugin not found' });
         }
@@ -128,7 +144,7 @@ class SpiralWeb {
         fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
         res.json({ success: true });
       } catch (error) {
-        res.status(500).json({ success: false, error: error.message });
+        res.status(500).json({ success: false, error: this._sanitizeError(error) });
       }
     });
 
@@ -142,7 +158,11 @@ class SpiralWeb {
 
     this.app.get('/api/plugins/:name/api', (req, res) => {
       try {
-        const name = req.params.name;
+        const name = this._sanitizeName(req.params.name);
+        if (!name) {
+          return res.status(400).json({ success: false, error: 'Invalid plugin name' });
+        }
+
         const api = this.runtime?.pluginManager?.getPluginAPI(name);
         if (api) {
           res.json({ success: true, api: Object.keys(api) });
@@ -150,7 +170,7 @@ class SpiralWeb {
           res.json({ success: true, api: [] });
         }
       } catch (error) {
-        res.status(500).json({ success: false, error: error.message });
+        res.status(500).json({ success: false, error: this._sanitizeError(error) });
       }
     });
 
@@ -165,19 +185,27 @@ class SpiralWeb {
         }
         res.json({ success: true, hooks });
       } catch (error) {
-        res.status(500).json({ success: false, error: error.message });
+        res.status(500).json({ success: false, error: this._sanitizeError(error) });
       }
     });
   }
 
   start() {
+    this.server.on('error', (error) => {
+      if (error.code === 'EADDRINUSE') {
+        console.error(`Port ${this.port} is already in use`);
+      } else {
+        console.error('Server error:', error.message);
+      }
+    });
+
     this.server.listen(this.port, () => {
       console.log(`Spiralcord Web Manager running at http://localhost:${this.port}`);
     });
   }
 
-  stop() {
-    this.server.close();
+  stop(callback) {
+    this.server.close(callback);
   }
 }
 

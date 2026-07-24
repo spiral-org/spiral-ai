@@ -1,10 +1,12 @@
 {
   "name": "spiralcord",
-  "version": "2.1.0",
+  "version": "2.2.7",
   "description": "Spiralcord - Discord Bot Runtime & Maker with Plugin System",
   "main": "src/index.js",
+  "types": "src/types/index.d.ts",
   "bin": {
-    "spiral": "./bin/spiral.js"
+    "spiral": "./bin/spiral.js",
+    "spm": "./spm/bin/spm.js"
   },
   "scripts": {
     "start": "node bin/spiral.js"
@@ -30,6 +32,7 @@
   },
   "files": [
     "bin/",
-    "src/"
+    "src/",
+    "spm/"
   ]
 }

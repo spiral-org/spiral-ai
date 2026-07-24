@@ -19,8 +19,9 @@
 15. [Database Access](#database-access)
 16. [Image Manipulation](#image-manipulation)
 17. [CLI Commands](#cli-commands)
-18. [Testing](#testing)
-19. [Deployment](#deployment)
+18. [Plugin Manager (spm)](#plugin-manager-spm)
+19. [Testing](#testing)
+20. [Deployment](#deployment)
 
 ---
 
@@ -325,7 +326,8 @@ END
 
 | Keyword | Syntax | Description |
 |---------|--------|-------------|
-| `COMMAND` | `COMMAND name "description"` | Create a command |
+| `COMMAND` | `COMMAND name "description"` | Create a prefix command |
+| `SLASH_COMMAND` | `SLASH_COMMAND name "description"` | Create a slash command |
 | `ALIASES` | `ALIASES alias1, alias2` | Alternative command names |
 | `COOLDOWN` | `COOLDOWN 5` | Seconds between uses |
 | `REQUIRES_ARGS` | `REQUIRES_ARGS "error msg"` | Error if no arguments |
@@ -335,6 +337,13 @@ END
 | `EMBED` | `EMBED "#FF0000"` | Send colored embed |
 | `TITLE` | `TITLE "text"` | Embed title |
 | `DESCRIPTION` | `DESCRIPTION "text"` | Embed description |
+| `BUTTON` | `BUTTON "label" STYLE Success ACTION command` | Add a button |
+| `SELECT` | `SELECT "placeholder" OPTION "label" VALUE "val"` | Add select menu |
+| `DB_SET` | `DB_SET key value` | Set a database value |
+| `DB_GET` | `DB_GET key` | Get a database value |
+| `DB_ADD` | `DB_ADD key 10` | Add to a number |
+| `DB_DELETE` | `DB_DELETE key` | Delete a key |
+| `DB_RESPONSE` | `DB_RESPONSE "key"` | Use DB value in response |
 | `END` | `END` | Close current block |
 
 ### DSL Variables
@@ -347,6 +356,35 @@ END
 | `{guild.id}` | Server ID |
 | `{guild.name}` | Server name |
 | `{args}` | Command arguments as string |
+| `{db_value}` | Last DB_GET or DB_ADD result |
+| `{db_response}` | DB_RESPONSE value |
+
+### DSL Example: Slash Command
+
+```
+SLASH_COMMAND hello "Say hello to the bot"
+  RESPONSE "Hello {user.name}!"
+END
+```
+
+### DSL Example: Database Counter
+
+```
+COMMAND score "Check your score"
+  RESPONSE "Your score: {db_value}"
+  DB_GET score
+END
+
+COMMAND addscore "Add to your score"
+  RESPONSE "Score: {db_value}"
+  DB_ADD score 10
+END
+
+COMMAND setscore "Set your score"
+  RESPONSE "Score set to {db_value}"
+  DB_SET score 50
+END
+```
 
 ### Real Example
 
@@ -1049,28 +1087,108 @@ module.exports = {
 | Command | Description |
 |---------|-------------|
 | `spiral run` | Start the bot |
+| `spiral dev` | Start with auto-reload on file changes |
 | `spiral web` | Open plugin manager UI |
 | `spiral test` | Test all plugins for errors |
+| `spiral doctor` | Check bot health and configuration |
 | `spiral -V` | Show version |
-
-### Plugin Commands
-
-| Command | Description |
-|---------|-------------|
-| `spiral plugin list` | List installed plugins |
-| `spiral plugin enable <name>` | Enable a plugin |
-| `spiral plugin disable <name>` | Disable a plugin |
-| `spiral plugin install <repo>` | Install from GitHub repo |
-| `spiral plugin remove <name>` | Remove a plugin |
-| `spiral plugin create` | Create new plugin |
-| `spiral plugin edit <name>` | Edit plugin |
 
 ### Repo Commands
 
 | Command | Description |
 |---------|-------------|
 | `spiral install <repo>` | Clone bot from GitHub |
-| `spiral update` | Update bot (preserves token & configs) |
+| `spiral update` | Update spiralcord to latest version |
+| `spiral doctor` | Check bot health and configuration |
+
+---
+
+## Plugin Manager (spm)
+
+spm is a separate CLI for managing plugins. It stores plugins in `~/.spiralcord/plugins/`.
+
+### Installation
+
+```bash
+# Included with spiralcord
+spm --help
+
+# Or standalone
+npm install -g spm
+```
+
+### Commands
+
+| Command | Description |
+|---------|-------------|
+| `spm install <source>` | Install from GitHub or npm |
+| `spm list` | List installed plugins |
+| `spm enable <plugin>` | Enable a plugin |
+| `spm disable <plugin>` | Disable a plugin |
+| `spm create <name>` | Create new plugin |
+| `spm create <name> -t dsl` | Create DSL plugin |
+| `spm create <name> -t voice` | Create voice plugin |
+| `spm create <name> -t ai` | Create AI plugin |
+| `spm search <query>` | Search npm for plugins |
+| `spm test <plugin>` | Test a plugin |
+| `spm remove <plugin>` | Remove a plugin |
+| `spm info <plugin>` | Show plugin info |
+| `spm update` | Update all plugins |
+
+---
+
+## Built-in Database
+
+Spiralcord includes a built-in JSON database (`data.json`). No setup required.
+
+### In JavaScript Plugins
+
+```js
+module.exports = {
+  commands: {
+    addxp: {
+      description: 'Add XP to yourself',
+      usage: '<amount>',
+      execute: async (message, args, runtime) => {
+        const amount = parseInt(args[0]) || 10;
+        const key = `${message.author.id}.xp`;
+        const newXP = runtime.db.add(key, amount);
+        await message.reply(`XP: ${newXP}`);
+      }
+    },
+
+    myxp: {
+      description: 'Check your XP',
+      execute: async (message, args, runtime) => {
+        const xp = runtime.db.get(`${message.author.id}.xp`, 0);
+        await message.reply(`Your XP: ${xp}`);
+      }
+    },
+
+    resetxp: {
+      description: 'Reset your XP',
+      execute: async (message, args, runtime) => {
+        runtime.db.delete(`${message.author.id}.xp`);
+        await message.reply('XP reset!');
+      }
+    }
+  }
+};
+```
+
+### Database API
+
+| Method | Description |
+|--------|-------------|
+| `runtime.db.get(key, default)` | Get value (supports dot notation) |
+| `runtime.db.set(key, value)` | Set value |
+| `runtime.db.add(key, amount)` | Add to number (creates if missing) |
+| `runtime.db.delete(key)` | Delete a key |
+| `runtime.db.has(key)` | Check if key exists |
+| `runtime.db.all()` | Get all data |
+| `runtime.db.clear()` | Clear all data |
+
+Data is stored in `data.json` in your bot folder.
 
 ---
 

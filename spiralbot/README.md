@@ -58,17 +58,17 @@ plugins/
 ### Create a Plugin
 
 ```bash
-spiral plugin create my_plugin
+spm create my_plugin
 ```
 
 ### Manage Plugins
 
 ```bash
-spiral plugin list           # List all plugins
-spiral plugin enable <name>  # Enable plugin
-spiral plugin disable <name> # Disable plugin
-spiral plugin remove <name>  # Remove plugin
-spiral plugin reset          # Reset to defaults
+spm list           # List all plugins
+spm enable <name>  # Enable plugin
+spm disable <name> # Disable plugin
+spm remove <name>  # Remove plugin
+spm test <name>    # Test plugin
 ```
 
 ## Configuration

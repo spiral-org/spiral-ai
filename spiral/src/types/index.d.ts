@@ -1,0 +1,100 @@
+export interface SpiralConfig {
+  name: string;
+  token: string;
+  prefix: string;
+  intents: string[];
+  clientId: string;
+  disabledCommands: string[];
+}
+
+export interface SpiralPluginManifest {
+  name: string;
+  version: string;
+  description: string;
+  author?: string;
+  dependencies?: Record<string, string>;
+  collision_policy?: 'error' | 'first-wins' | 'last-wins';
+  builtin?: boolean;
+}
+
+export interface SpiralPluginConfig {
+  [key: string]: any;
+}
+
+export interface SpiralCommand {
+  description: string;
+  usage?: string;
+  aliases?: string[];
+  slash?: boolean;
+  priority?: number;
+  execute: (message: any, args: string[], runtime: SpiralRuntime) => Promise<void>;
+}
+
+export interface SpiralHooks {
+  bot_ready?: (payload: { client: any; user: any; config: SpiralConfig }, runtime: SpiralRuntime) => Promise<void>;
+  message_received?: (payload: { message: any; user: any; guild: any; channel: any }, runtime: SpiralRuntime) => Promise<void>;
+  interaction_received?: (payload: { interaction: any; user: any; guild: any; channel: any }, runtime: SpiralRuntime) => Promise<void>;
+  presence_update?: (payload: { oldPresence: any; newPresence: any; user: any; guild: any }, runtime: SpiralRuntime) => Promise<void>;
+  voice_state_update?: (payload: { oldState: any; newState: any; user: any; guild: any }, runtime: SpiralRuntime) => Promise<void>;
+  reaction_add?: (payload: { reaction: any; user: any; message: any }, runtime: SpiralRuntime) => Promise<void>;
+  reaction_remove?: (payload: { reaction: any; user: any; message: any }, runtime: SpiralRuntime) => Promise<void>;
+  guild_joined?: (payload: { guild: any }, runtime: SpiralRuntime) => Promise<void>;
+  guild_left?: (payload: { guild: any }, runtime: SpiralRuntime) => Promise<void>;
+  bot_shutdown?: (payload: { client: any }, runtime: SpiralRuntime) => Promise<void>;
+  [key: string]: ((payload: any, runtime: SpiralRuntime) => Promise<void>) | undefined;
+}
+
+export interface SpiralPlugin {
+  init?: (config: SpiralPluginConfig, runtime: SpiralRuntime) => Promise<void>;
+  commands?: Record<string, SpiralCommand>;
+  keywords?: Record<string, (message: any, args: string[], runtime: SpiralRuntime) => Promise<void>>;
+  hooks?: SpiralHooks;
+  api?: Record<string, (...args: any[]) => any>;
+}
+
+export interface SpiralDB {
+  get(key: string, defaultValue?: any): any;
+  set(key: string, value: any): any;
+  add(key: string, amount: number): number;
+  delete(key: string): boolean;
+  has(key: string): boolean;
+  all(): Record<string, any>;
+  clear(): void;
+}
+
+export interface SpiralRuntime {
+  config: SpiralConfig;
+  client: any;
+  db: SpiralDB;
+  startTime: number;
+  start(): Promise<void>;
+  restart(): Promise<void>;
+  stop(): Promise<void>;
+  getUptime(): number;
+  getCommand(name: string): any;
+  getAllCommands(): Map<string, any>;
+  getPluginConfig(pluginName: string): SpiralPluginConfig;
+  getPluginAPI(pluginName: string): Record<string, (...args: any[]) => any> | null;
+  emitHook(eventName: string, payload: any): Promise<void>;
+  emitHookSerial(eventName: string, payload: any): Promise<void>;
+  emitHookWithResult(eventName: string, payload: any): Promise<boolean>;
+}
+
+export interface SpiralTester {
+  test(): Promise<{
+    passed: number;
+    warnings: number;
+    errors: number;
+    results: Array<{
+      name: string;
+      status: 'ok' | 'warning' | 'error';
+      commands: number;
+      hooks: number;
+      issues: string[];
+    }>;
+    details: {
+      warnings: string[];
+      errors: string[];
+    };
+  }>;
+}

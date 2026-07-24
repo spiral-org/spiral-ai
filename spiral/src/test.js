@@ -1,5 +1,4 @@
 const fs = require('fs').promises;
-const fsSync = require('fs');
 const path = require('path');
 
 class SpiralTester {
@@ -147,31 +146,59 @@ class SpiralTester {
       const commandsMatch = code.match(/commands\s*:\s*\{/);
       const hooksMatch = code.match(/hooks\s*:\s*\{/);
       const apiMatch = code.match(/api\s*:\s*\{/);
+      const keywordsMatch = code.match(/keywords\s*:\s*\{/);
+      const initMatch = code.match(/init\s*:/);
 
-      if (!commandsMatch && !hooksMatch && !apiMatch) {
-        result.issues.push('No commands, hooks, or api exported');
-        this.warnings.push(`${name}: No commands, hooks, or api exported`);
+      if (!commandsMatch && !hooksMatch && !apiMatch && !keywordsMatch && !initMatch) {
+        result.issues.push('No commands, hooks, api, keywords, or init exported');
+        this.warnings.push(`${name}: No commands, hooks, api, keywords, or init exported`);
       }
 
       if (commandsMatch) {
-        const cmdRegex = /(\w+)\s*:\s*\{/g;
-        let match;
-        while ((match = cmdRegex.exec(code)) !== null) {
-          if (match[1] !== 'commands' && match[1] !== 'hooks' && match[1] !== 'api' && match[1] !== 'init') {
-            result.commands++;
-            this.allCommands.set(match[1], name);
+        const cmdBlockStart = code.indexOf(commandsMatch[0]);
+        if (cmdBlockStart !== -1) {
+          let depth = 0;
+          let blockContent = '';
+          let inBlock = false;
+          for (let i = cmdBlockStart; i < code.length; i++) {
+            if (code[i] === '{') { depth++; inBlock = true; }
+            if (inBlock) blockContent += code[i];
+            if (code[i] === '}') { depth--; if (depth === 0) break; }
+          }
+
+          const cmdRegex = /(\w+)\s*:\s*\{/g;
+          let match;
+          while ((match = cmdRegex.exec(blockContent)) !== null) {
+            if (match[1] !== 'commands' && match[1] !== 'hooks' && match[1] !== 'api' && match[1] !== 'init') {
+              result.commands++;
+              if (!this.allCommands.has(match[1])) this.allCommands.set(match[1], []);
+              this.allCommands.get(match[1]).push(name);
+            }
           }
         }
       }
 
       if (hooksMatch) {
-        const hookRegex = /(\w+)\s*:\s*async\s*\(/g;
-        let match;
-        while ((match = hookRegex.exec(code)) !== null) {
-          if (['message_received', 'bot_ready', 'interaction_received', 'presence_update', 'guild_joined', 'guild_left', 'voice_state_update', 'reaction_add', 'reaction_remove', 'bot_shutdown'].includes(match[1])) {
-            result.hooks++;
-            if (!this.allHooks.has(match[1])) this.allHooks.set(match[1], []);
-            this.allHooks.get(match[1]).push(name);
+        const hookBlockStart = code.indexOf(hooksMatch[0]);
+        if (hookBlockStart !== -1) {
+          let depth = 0;
+          let blockContent = '';
+          let inBlock = false;
+          for (let i = hookBlockStart; i < code.length; i++) {
+            if (code[i] === '{') { depth++; inBlock = true; }
+            if (inBlock) blockContent += code[i];
+            if (code[i] === '}') { depth--; if (depth === 0) break; }
+          }
+
+          const knownHooks = ['message_received', 'bot_ready', 'interaction_received', 'presence_update', 'guild_joined', 'guild_left', 'voice_state_update', 'reaction_add', 'reaction_remove', 'bot_shutdown'];
+          const hookRegex = /(\w+)\s*:\s*async\s*(?:\(|function\s*\()/g;
+          let match;
+          while ((match = hookRegex.exec(blockContent)) !== null) {
+            if (knownHooks.includes(match[1])) {
+              result.hooks++;
+              if (!this.allHooks.has(match[1])) this.allHooks.set(match[1], []);
+              this.allHooks.get(match[1]).push(name);
+            }
           }
         }
       }
@@ -179,13 +206,13 @@ class SpiralTester {
       const requireMatches = code.match(/require\(['"]([^'"]+)['"]\)/g);
       if (requireMatches) {
         for (const req of requireMatches) {
-          const module = req.match(/require\(['"]([^'"]+)['"]\)/)[1];
-          if (module.startsWith('.') || module.startsWith('/')) continue;
+          const mod = req.match(/require\(['"]([^'"]+)['"]\)/)[1];
+          if (mod.startsWith('.') || mod.startsWith('/')) continue;
           try {
-            require.resolve(module);
+            require.resolve(mod, { paths: [path.dirname(indexPath)] });
           } catch {
-            result.issues.push(`Missing dependency: ${module}`);
-            this.warnings.push(`${name}: Missing dependency - ${module}`);
+            result.issues.push(`Missing dependency: ${mod}`);
+            this.warnings.push(`${name}: Missing dependency - ${mod}`);
           }
         }
       }
@@ -215,17 +242,22 @@ class SpiralTester {
 
         if (line === '' || line.startsWith('#')) continue;
 
-        if (line.startsWith('COMMAND ')) {
-          const match = line.match(/COMMAND\s+(\S+)\s+"([^"]+)"/);
+        if (line.startsWith('COMMAND ') || line.startsWith('SLASH_COMMAND ')) {
+          const pattern = line.startsWith('SLASH_COMMAND ')
+            ? /SLASH_COMMAND\s+(\S+)\s+"([^"]+)"/
+            : /COMMAND\s+(\S+)\s+"([^"]+)"/;
+          const match = line.match(pattern);
           if (!match) {
             result.status = 'error';
-            result.issues.push(`Line ${i + 1}: Invalid COMMAND syntax`);
-            this.errors.push(`${name}: Line ${i + 1} - Invalid COMMAND syntax`);
+            const keyword = line.startsWith('SLASH_COMMAND') ? 'SLASH_COMMAND' : 'COMMAND';
+            result.issues.push(`Line ${i + 1}: Invalid ${keyword} syntax. Use: ${keyword} name "description"`);
+            this.errors.push(`${name}: Line ${i + 1} - Invalid ${keyword} syntax`);
           } else {
             inCommand = true;
             commandName = match[1];
             result.commands++;
-            this.allCommands.set(commandName, name);
+            if (!this.allCommands.has(commandName)) this.allCommands.set(commandName, []);
+            this.allCommands.get(commandName).push(name);
           }
         } else if (line === 'END') {
           if (inResponsePool) {
@@ -238,11 +270,10 @@ class SpiralTester {
           if (line.startsWith('RESPONSE_POOL')) {
             inResponsePool = true;
           } else if (!inResponsePool) {
-            if (!line.startsWith('ALIASES') && !line.startsWith('COOLDOWN') &&
-                !line.startsWith('REQUIRES') && !line.startsWith('RESPONSE ') &&
-                !line.startsWith('EMBED') && !line.startsWith('TITLE') &&
-                !line.startsWith('DESCRIPTION')) {
-              result.issues.push(`Line ${i + 1}: Unknown DSL keyword: ${line.split(' ')[0]}`);
+            const validKeywords = ['ALIASES', 'COOLDOWN', 'REQUIRES_ARGS', 'REQUIRES_PERMISSION', 'RESPONSE', 'EMBED', 'TITLE', 'DESCRIPTION', 'BUTTON', 'SELECT', 'DB_SET', 'DB_GET', 'DB_ADD', 'DB_DELETE', 'DB_RESPONSE'];
+            const firstWord = line.split(' ')[0];
+            if (!validKeywords.includes(firstWord)) {
+              result.issues.push(`Line ${i + 1}: Unknown DSL keyword: ${firstWord}`);
               this.warnings.push(`${name}: Line ${i + 1} - Unknown DSL keyword`);
             }
           }
@@ -273,10 +304,11 @@ class SpiralTester {
     const hasSchema = await this.fileExists(configSchemaPath);
     const hasConfig = await this.fileExists(configPath);
 
+    let schema = null;
     if (hasSchema) {
       try {
         const schemaData = await fs.readFile(configSchemaPath, 'utf-8');
-        JSON.parse(schemaData);
+        schema = JSON.parse(schemaData);
       } catch (e) {
         result.issues.push(`Invalid config.schema.json: ${e.message}`);
         this.warnings.push(`${name}: Invalid config.schema.json`);
@@ -288,28 +320,21 @@ class SpiralTester {
         const configData = await fs.readFile(configPath, 'utf-8');
         const config = JSON.parse(configData);
 
-        if (hasSchema) {
-          try {
-            const schemaData = await fs.readFile(configSchemaPath, 'utf-8');
-            const schema = JSON.parse(schemaData);
-
-            if (schema.properties) {
-              for (const [key, prop] of Object.entries(schema.properties)) {
-                if (prop.type === 'string' && config[key] !== undefined && typeof config[key] !== 'string') {
-                  result.issues.push(`Config "${key}" should be string, got ${typeof config[key]}`);
-                  this.warnings.push(`${name}: Config "${key}" type mismatch`);
-                }
-                if (prop.type === 'number' && config[key] !== undefined && typeof config[key] !== 'number') {
-                  result.issues.push(`Config "${key}" should be number, got ${typeof config[key]}`);
-                  this.warnings.push(`${name}: Config "${key}" type mismatch`);
-                }
-                if (prop.type === 'boolean' && config[key] !== undefined && typeof config[key] !== 'boolean') {
-                  result.issues.push(`Config "${key}" should be boolean, got ${typeof config[key]}`);
-                  this.warnings.push(`${name}: Config "${key}" type mismatch`);
-                }
-              }
+        if (schema && schema.properties) {
+          for (const [key, prop] of Object.entries(schema.properties)) {
+            if (prop.type === 'string' && config[key] !== undefined && typeof config[key] !== 'string') {
+              result.issues.push(`Config "${key}" should be string, got ${typeof config[key]}`);
+              this.warnings.push(`${name}: Config "${key}" type mismatch`);
             }
-          } catch {}
+            if (prop.type === 'number' && config[key] !== undefined && typeof config[key] !== 'number') {
+              result.issues.push(`Config "${key}" should be number, got ${typeof config[key]}`);
+              this.warnings.push(`${name}: Config "${key}" type mismatch`);
+            }
+            if (prop.type === 'boolean' && config[key] !== undefined && typeof config[key] !== 'boolean') {
+              result.issues.push(`Config "${key}" should be boolean, got ${typeof config[key]}`);
+              this.warnings.push(`${name}: Config "${key}" type mismatch`);
+            }
+          }
         }
       } catch (e) {
         result.issues.push(`Invalid config.json: ${e.message}`);
@@ -321,12 +346,9 @@ class SpiralTester {
   }
 
   checkCommandConflicts() {
-    const seen = new Map();
-    for (const [cmd, plugin] of this.allCommands) {
-      if (seen.has(cmd)) {
-        this.warnings.push(`Command conflict: "${cmd}" in ${seen.get(cmd)} and ${plugin}`);
-      } else {
-        seen.set(cmd, plugin);
+    for (const [cmd, plugins] of this.allCommands) {
+      if (plugins.length > 1) {
+        this.warnings.push(`Command conflict: "${cmd}" in ${plugins.join(', ')}`);
       }
     }
   }
@@ -348,9 +370,9 @@ class SpiralTester {
     }
   }
 
-  async fileExists(path) {
+  async fileExists(filePath) {
     try {
-      await fs.access(path);
+      await fs.access(filePath);
       return true;
     } catch {
       return false;

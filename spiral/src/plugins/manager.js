@@ -2,6 +2,7 @@ const fs = require('fs').promises;
 const fsSync = require('fs');
 const path = require('path');
 const EventEmitter = require('events');
+const { EmbedBuilder } = require('discord.js');
 
 class SpiralPluginManager extends EventEmitter {
   constructor(runtime) {
@@ -14,6 +15,7 @@ class SpiralPluginManager extends EventEmitter {
     this.loadOrder = [];
     this.maxListeners = 50;
     this._cache = new Map();
+    this._hookCleanups = [];
   }
 
   async loadPlugins(pluginsDir) {
@@ -23,14 +25,18 @@ class SpiralPluginManager extends EventEmitter {
       return;
     }
 
-    const pluginFolders = await fs.readdir(pluginsDir);
+    this.removeAllListeners();
+    this._hookCleanups.forEach(cleanup => cleanup());
+    this._hookCleanups = [];
+
+    const entries = await fs.readdir(pluginsDir, { withFileTypes: true });
+    const pluginFolders = entries.filter(e => e.isDirectory()).map(e => e.name);
     const manifests = [];
 
     const manifestPromises = pluginFolders.map(async (folder) => {
       const pluginPath = path.resolve(pluginsDir, folder);
       const manifestPath = path.join(pluginPath, 'plugin.json');
       try {
-        await fs.access(manifestPath);
         const data = await fs.readFile(manifestPath, 'utf-8');
         return { folder, pluginPath, manifest: JSON.parse(data) };
       } catch {
@@ -45,10 +51,13 @@ class SpiralPluginManager extends EventEmitter {
 
     const sorted = this.resolveDependencies(manifests);
 
-    const loadPromises = sorted.map(({ folder, pluginPath, manifest }) =>
-      this.loadPlugin(folder, pluginPath, manifest)
-    );
-    await Promise.all(loadPromises);
+    for (const { folder, pluginPath, manifest } of sorted) {
+      try {
+        await this.loadPlugin(folder, pluginPath, manifest);
+      } catch (error) {
+        console.error(`[manager] Failed to load ${manifest.name}:`, error.message);
+      }
+    }
   }
 
   resolveDependencies(manifests) {
@@ -64,7 +73,7 @@ class SpiralPluginManager extends EventEmitter {
     const visit = (name) => {
       if (visited.has(name)) return;
       if (visiting.has(name)) {
-        console.error(`[manager] Circular dependency: ${name}`);
+        console.error(`[manager] Circular dependency detected: ${name}`);
         return;
       }
       visiting.add(name);
@@ -72,6 +81,9 @@ class SpiralPluginManager extends EventEmitter {
       const m = manifestMap.get(name);
       if (m && m.manifest.dependencies) {
         for (const dep of Object.keys(m.manifest.dependencies)) {
+          if (!manifestMap.has(dep)) {
+            console.warn(`[manager] Missing dependency "${dep}" for ${name}`);
+          }
           visit(dep);
         }
       }
@@ -104,8 +116,12 @@ class SpiralPluginManager extends EventEmitter {
     this.pluginConfigs.set(manifest.name, config);
     this.plugins.set(manifest.name, { manifest, module: pluginModule, path: pluginPath });
 
-    if (pluginModule.init) {
-      await pluginModule.init(config, this.runtime);
+    try {
+      if (pluginModule.init) {
+        await pluginModule.init(config, this.runtime);
+      }
+    } catch (error) {
+      console.error(`[manager] Init failed for ${manifest.name}:`, error.message);
     }
 
     if (pluginModule.commands) {
@@ -122,13 +138,15 @@ class SpiralPluginManager extends EventEmitter {
 
     if (pluginModule.hooks) {
       for (const [hookName, handler] of Object.entries(pluginModule.hooks)) {
-        this.on(hookName, async (payload) => {
+        const listener = async (payload) => {
           try {
             await handler(payload, this.runtime);
           } catch (error) {
             console.error(`[manager] Hook error ${hookName} from ${manifest.name}:`, error.message);
           }
-        });
+        };
+        this.on(hookName, listener);
+        this._hookCleanups.push(() => this.removeListener(hookName, listener));
       }
     }
 
@@ -143,15 +161,24 @@ class SpiralPluginManager extends EventEmitter {
   async _loadModule(indexPath, dslPath, manifest) {
     try {
       await fs.access(indexPath);
-      delete require.cache[require.resolve(indexPath)];
+      const resolved = require.resolve(indexPath);
+      delete require.cache[resolved];
       return require(indexPath);
-    } catch {}
+    } catch (error) {
+      if (error.code !== 'ENOENT') {
+        console.error(`[manager] Failed to load ${indexPath}:`, error.message);
+      }
+    }
 
     try {
       await fs.access(dslPath);
       const dslContent = await fs.readFile(dslPath, 'utf-8');
       return this.compileDSL(dslContent, manifest);
-    } catch {}
+    } catch (error) {
+      if (error.code !== 'ENOENT') {
+        console.error(`[manager] Failed to load ${dslPath}:`, error.message);
+      }
+    }
 
     return null;
   }
@@ -167,18 +194,24 @@ class SpiralPluginManager extends EventEmitter {
     if (existing) {
       existing.handler = cmd.execute || cmd;
       existing.description = cmd.description || existing.description;
+      registrations.sort((a, b) => b.priority - a.priority);
       return;
     }
 
-    const manifest = this.plugins.get(pluginName)?.manifest;
-    const collisionPolicy = manifest?.collision_policy || 'last-wins';
-
     if (registrations.length > 0) {
       const conflict = registrations[0];
+      const conflictManifest = this.plugins.get(conflict.plugin)?.manifest;
+      const policy = conflictManifest?.collision_policy || 'last-wins';
+
       console.warn(`[manager] Command "${name}" collision: ${conflict.plugin} vs ${pluginName}`);
 
-      if (collisionPolicy === 'error') {
+      if (policy === 'error') {
         console.error(`[manager] Refusing ${pluginName}: "${name}" already registered`);
+        return;
+      }
+
+      if (policy === 'first-wins') {
+        console.log(`[manager] Keeping ${conflict.plugin}'s "${name}" (first-wins)`);
         return;
       }
     }
@@ -234,7 +267,7 @@ class SpiralPluginManager extends EventEmitter {
     }
 
     try {
-      await cmd.handler(message, args, this.runtime);
+      await cmd.handler(message, args || [], this.runtime);
       return true;
     } catch (error) {
       console.error(`[manager] Error executing ${name}:`, error);
@@ -244,7 +277,14 @@ class SpiralPluginManager extends EventEmitter {
   }
 
   async emitHook(eventName, payload) {
-    this.emit(eventName, payload);
+    const listeners = this.listeners(eventName);
+    for (const listener of listeners) {
+      try {
+        await listener(payload);
+      } catch (error) {
+        console.error(`[manager] Hook error ${eventName}:`, error.message);
+      }
+    }
   }
 
   async emitHookSerial(eventName, payload) {
@@ -313,6 +353,7 @@ class SpiralPluginManager extends EventEmitter {
   compileDSL(dslContent, manifest) {
     const lines = dslContent.split('\n');
     const commands = {};
+    const slashCommands = [];
 
     let currentBlock = null;
     let blockLines = [];
@@ -321,21 +362,30 @@ class SpiralPluginManager extends EventEmitter {
       const trimmed = line.trim();
       if (trimmed === '' || trimmed.startsWith('#')) continue;
 
-      if (trimmed.startsWith('COMMAND ')) {
+      if (trimmed.startsWith('COMMAND ') || trimmed.startsWith('SLASH_COMMAND ')) {
         if (currentBlock) {
-          this._processDSLBlock(currentBlock, blockLines, commands);
+          this._processDSLBlock(currentBlock, blockLines, commands, slashCommands);
           blockLines = [];
         }
-        const match = trimmed.match(/COMMAND\s+(\S+)\s+"([^"]+)"/);
+        const isSlash = trimmed.startsWith('SLASH_COMMAND ');
+        const pattern = isSlash ? /SLASH_COMMAND\s+(\S+)\s+"([^"]+)"/ : /COMMAND\s+(\S+)\s+"([^"]+)"/;
+        const match = trimmed.match(pattern);
         if (match) {
-          currentBlock = { type: 'command', name: match[1], description: match[2], aliases: [], cooldown: 0, requiresArgs: null, requiresPermission: null, response: null, responsePool: null, embed: null };
+          currentBlock = {
+            type: 'command', name: match[1], description: match[2],
+            aliases: [], cooldown: 0, requiresArgs: null, requiresPermission: null,
+            response: null, responsePool: null, embed: null, slash: isSlash,
+            buttons: [], selects: [], dbOps: [], selectPlaceholder: null
+          };
+        } else {
+          currentBlock = null;
         }
         continue;
       }
 
       if (trimmed === 'END') {
         if (currentBlock) {
-          this._processDSLBlock(currentBlock, blockLines, commands);
+          this._processDSLBlock(currentBlock, blockLines, commands, slashCommands);
           currentBlock = null;
           blockLines = [];
         }
@@ -345,15 +395,30 @@ class SpiralPluginManager extends EventEmitter {
       if (currentBlock) blockLines.push(trimmed);
     }
 
-    return { commands, init: async (config, runtime) => {} };
+    const init = async (config, runtime) => {};
+
+    if (slashCommands.length > 0) {
+      init._slashCommands = slashCommands;
+    }
+
+    return { commands, init };
   }
 
-  _processDSLBlock(block, lines, commands) {
+  _processDSLBlock(block, lines, commands, slashCommands) {
     if (block.type !== 'command') return;
+
+    const dslKeywords = [
+      'ALIASES', 'COOLDOWN', 'REQUIRES_ARGS', 'REQUIRES_PERMISSION',
+      'RESPONSE', 'RESPONSE_POOL', 'EMBED', 'TITLE', 'DESCRIPTION',
+      'BUTTON', 'SELECT', 'DB_SET', 'DB_GET', 'DB_ADD', 'DB_DELETE', 'DB_RESPONSE'
+    ];
 
     for (const line of lines) {
       if (line.startsWith('ALIASES ')) block.aliases = line.slice(8).split(',').map(a => a.trim());
-      else if (line.startsWith('COOLDOWN ')) block.cooldown = parseInt(line.slice(9)) * 1000;
+      else if (line.startsWith('COOLDOWN ')) {
+        const val = parseInt(line.slice(9), 10);
+        block.cooldown = isNaN(val) ? 0 : val * 1000;
+      }
       else if (line.startsWith('REQUIRES_ARGS ')) block.requiresArgs = line.slice(14).replace(/^["']|["']$/g, '');
       else if (line.startsWith('REQUIRES_PERMISSION ')) block.requiresPermission = line.slice(20);
       else if (line.startsWith('RESPONSE ')) block.response = line.slice(9).replace(/^["']|["']$/g, '');
@@ -364,7 +429,41 @@ class SpiralPluginManager extends EventEmitter {
       }
       else if (line.startsWith('TITLE ')) { if (block.embed) block.embed.title = line.slice(6).replace(/^["']|["']$/g, ''); }
       else if (line.startsWith('DESCRIPTION ')) { if (block.embed) block.embed.description = line.slice(12).replace(/^["']|["']$/g, ''); }
-      else if (block.responsePool !== null && !line.startsWith('TITLE') && !line.startsWith('DESCRIPTION')) {
+      else if (line.startsWith('BUTTON ')) {
+        const bMatch = line.match(/BUTTON\s+"([^"]+)"\s+STYLE\s+(\w+)\s+ACTION\s+(\S+)/);
+        if (bMatch) block.buttons.push({ label: bMatch[1], style: bMatch[2], action: bMatch[3] });
+      }
+      else if (line.startsWith('SELECT ')) {
+        const sMatch = line.match(/SELECT\s+"([^"]+)"\s+OPTION\s+"([^"]+)"\s+VALUE\s+"([^"]+)"/);
+        if (sMatch) {
+          if (!block.selectPlaceholder) block.selectPlaceholder = sMatch[1];
+          block.selects.push({ label: sMatch[2], value: sMatch[3] });
+        } else {
+          const sPlaceholder = line.match(/SELECT\s+"([^"]+)"/);
+          if (sPlaceholder) block.selectPlaceholder = sPlaceholder[1];
+        }
+      }
+      else if (line.startsWith('DB_SET ')) {
+        const dbMatch = line.match(/DB_SET\s+(\S+)\s+(.+)/);
+        if (dbMatch) block.dbOps.push({ op: 'set', key: dbMatch[1], value: dbMatch[2].replace(/^["']|["']$/g, '') });
+      }
+      else if (line.startsWith('DB_GET ')) {
+        const dbMatch = line.match(/DB_GET\s+(\S+)/);
+        if (dbMatch) block.dbOps.push({ op: 'get', key: dbMatch[1] });
+      }
+      else if (line.startsWith('DB_ADD ')) {
+        const dbMatch = line.match(/DB_ADD\s+(\S+)\s+(-?\d+)/);
+        if (dbMatch) block.dbOps.push({ op: 'add', key: dbMatch[1], amount: parseInt(dbMatch[2], 10) });
+      }
+      else if (line.startsWith('DB_DELETE ')) {
+        const dbMatch = line.match(/DB_DELETE\s+(\S+)/);
+        if (dbMatch) block.dbOps.push({ op: 'delete', key: dbMatch[1] });
+      }
+      else if (line.startsWith('DB_RESPONSE ')) {
+        const dbMatch = line.match(/DB_RESPONSE\s+"([^"]+)"/);
+        if (dbMatch) block.dbOps.push({ op: 'response', key: dbMatch[1] });
+      }
+      else if (block.responsePool !== null && !dslKeywords.some(kw => line.startsWith(kw))) {
         block.responsePool.push(line.replace(/^["']|["']$/g, ''));
       }
     }
@@ -373,15 +472,38 @@ class SpiralPluginManager extends EventEmitter {
     const manager = this;
     const handler = async (message, args, runtime) => {
       if (blockRef.requiresArgs && (!args || args.length === 0)) return message.reply(blockRef.requiresArgs);
-      if (blockRef.requiresPermission && !message.member?.permissions.has(blockRef.requiresPermission)) {
+      if (blockRef.requiresPermission && message.member && !message.member.permissions.has(blockRef.requiresPermission)) {
         return message.reply(`You need \`${blockRef.requiresPermission}\` permission.`);
       }
 
       const ctxMap = new Map([
         ['user.id', message.author.id], ['user.name', message.author.username],
         ['channel.id', message.channel.id], ['guild.id', message.guild?.id || 'dm'],
-        ['guild.name', message.guild?.name || 'DM'], ['args', args.join(' ')]
+        ['guild.name', message.guild?.name || 'DM'], ['args', (args || []).join(' ')]
       ]);
+
+      for (const dbOp of blockRef.dbOps) {
+        const key = manager._resolveDSLVars(dbOp.key, ctxMap);
+        const userId = message.author.id;
+        const fullKey = `${userId}.${key}`;
+
+        if (dbOp.op === 'set') {
+          const val = manager._resolveDSLVars(dbOp.value, ctxMap);
+          const num = parseFloat(val);
+          runtime.db.set(fullKey, isNaN(num) ? val : num);
+        } else if (dbOp.op === 'get') {
+          const val = runtime.db.get(fullKey);
+          ctxMap.set('db_value', val !== null ? String(val) : '0');
+        } else if (dbOp.op === 'add') {
+          const newVal = runtime.db.add(fullKey, dbOp.amount);
+          ctxMap.set('db_value', String(newVal));
+        } else if (dbOp.op === 'delete') {
+          runtime.db.delete(fullKey);
+        } else if (dbOp.op === 'response') {
+          const val = runtime.db.get(fullKey);
+          ctxMap.set('db_response', val !== null ? String(val) : '0');
+        }
+      }
 
       if (blockRef.response) return message.reply(manager._resolveDSLVars(blockRef.response, ctxMap));
       if (blockRef.responsePool && blockRef.responsePool.length > 0) {
@@ -389,7 +511,6 @@ class SpiralPluginManager extends EventEmitter {
         return message.reply(manager._resolveDSLVars(response, ctxMap));
       }
       if (blockRef.embed) {
-        const { EmbedBuilder } = require('discord.js');
         const embed = new EmbedBuilder()
           .setColor(manager._resolveDSLVars(blockRef.embed.color, ctxMap))
           .setTitle(manager._resolveDSLVars(blockRef.embed.title || '', ctxMap))
@@ -398,9 +519,16 @@ class SpiralPluginManager extends EventEmitter {
       }
     };
 
-    commands[blockRef.name] = { description: blockRef.description, execute: handler, slash: false };
+    commands[blockRef.name] = {
+      description: blockRef.description, execute: handler,
+      slash: blockRef.slash || false
+    };
     for (const alias of blockRef.aliases) {
       commands[alias] = { description: blockRef.description, execute: handler, slash: false };
+    }
+
+    if (blockRef.slash) {
+      slashCommands.push({ name: blockRef.name, description: blockRef.description });
     }
   }
 
