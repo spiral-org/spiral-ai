@@ -1,6 +1,6 @@
 {
   "name": "My Spiral Bot",
-  "token": "MTUyOTg2MjYzMjQxNTI5NzYwNg.GAL75W.coTn8gAi8Pwn4nRU3a4UtvUYHJVjWPH6cvSQIs",
+  "token": "DISCORD_TOKEN",
   "prefix": "!",
   "intents": ["Guilds", "GuildMessages", "MessageContent"],
   "clientId": "1529862632415297606",
