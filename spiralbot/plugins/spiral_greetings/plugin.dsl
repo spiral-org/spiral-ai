@@ -10,6 +10,7 @@ COMMAND hello "Say hello to the bot"
     Hi there {user.name}! Nice to see you!
     Greetings {user.name}! Welcome!
   END
+END
 
 COMMAND goodbye "Say goodbye"
   ALIASES bye, see ya
@@ -19,6 +20,7 @@ COMMAND goodbye "Say goodbye"
     See ya {user.name}! Come back soon!
     Farewell {user.name}! Until next time!
   END
+END
 
 COMMAND welcome "Welcome a new member"
   ALIASES greet
@@ -28,6 +30,7 @@ COMMAND welcome "Welcome a new member"
     Glad to have you here, {args}!
     Welcome aboard, {args}! Enjoy your stay!
   END
+END
 
 COMMAND joke "Tell a random joke"
   ALIASES pun
@@ -38,8 +41,10 @@ COMMAND joke "Tell a random joke"
     What do you call a bear with no teeth? A gummy bear!
     Why don't eggs tell jokes? They'd crack each other up!
   END
+END
 
 COMMAND quote "Get a random quote"
   EMBED "#00FF00"
   TITLE "Random Quote"
   DESCRIPTION "The only way to do great work is to love what you do. - Steve Jobs"
+END

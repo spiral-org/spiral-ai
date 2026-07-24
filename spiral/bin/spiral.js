@@ -7,43 +7,6 @@ const { execSync } = require('child_process');
 
 const program = new Command();
 
-const SPIRAL_PKG_DIR = path.join(__dirname, '..', 'src', 'plugins', 'builtin');
-
-function copyBuiltinPlugins(targetDir, force = false) {
-  if (!fs.existsSync(SPIRAL_PKG_DIR)) {
-    console.error('Built-in plugins directory not found in package.');
-    return;
-  }
-
-  if (!fs.existsSync(targetDir)) {
-    fs.mkdirSync(targetDir, { recursive: true });
-  }
-
-  const plugins = fs.readdirSync(SPIRAL_PKG_DIR);
-  let copied = 0;
-
-  for (const plugin of plugins) {
-    const src = path.join(SPIRAL_PKG_DIR, plugin);
-    const dest = path.join(targetDir, plugin);
-
-    if (!fs.existsSync(path.join(src, 'plugin.json'))) continue;
-    if (fs.existsSync(dest) && !force) {
-      console.log(`  Skipping ${plugin} (already exists)`);
-      continue;
-    }
-
-    if (fs.existsSync(dest)) {
-      fs.rmSync(dest, { recursive: true });
-    }
-
-    fs.cpSync(src, dest, { recursive: true });
-    copied++;
-    console.log(`  Copied ${plugin}`);
-  }
-
-  return copied;
-}
-
 program
   .name('spiral')
   .description('Spiralcord - Discord Bot Runtime & Maker')
@@ -51,46 +14,121 @@ program
 
 program
   .command('install <repo>')
-  .description('Clone a Spiralcord bot from GitHub')
+  .description('Clone a Spiralcord bot to current directory')
   .option('--no-install', 'Skip npm install')
   .action(async (repo, options) => {
-    let repoUrl = repo;
+    const cwd = process.cwd();
 
+    if (fs.existsSync(path.join(cwd, 'spiral.json'))) {
+      console.error('Error: spiral.json already exists here. Use "spiral update" to update.');
+      return;
+    }
+
+    if (fs.existsSync(path.join(cwd, '.git'))) {
+      console.error('Error: Already a git repo. Use "spiral update" to update.');
+      return;
+    }
+
+    let repoUrl = repo;
     if (!repo.includes('github.com') && !repo.startsWith('http')) {
       repoUrl = `https://github.com/${repo}`;
     }
 
-    const repoName = repoUrl.match(/\/([^\/\.]+?)(?:\.git)?$/)?.[1] || 'spiralbot';
-    const targetDir = path.join(process.cwd(), repoName);
+    console.log(`Installing from ${repoUrl}...`);
 
-    if (fs.existsSync(targetDir)) {
-      console.error(`Directory "${repoName}" already exists.`);
-      return;
-    }
-
-    console.log(`Cloning ${repoUrl}...`);
     try {
-      execSync(`git clone ${repoUrl}`, { stdio: 'inherit' });
+      execSync('git init', { cwd, stdio: 'inherit' });
+      execSync(`git remote add origin ${repoUrl}`, { cwd, stdio: 'inherit' });
+      execSync('git fetch origin main --depth 1', { cwd, stdio: 'inherit' });
+      execSync('git checkout -b main FETCH_HEAD', { cwd, stdio: 'inherit' });
     } catch (error) {
       console.error('Failed to clone repository.');
+      try { execSync('git clean -fd', { cwd, stdio: 'inherit' }); } catch {}
+      try { fs.rmSync(path.join(cwd, '.git'), { recursive: true }); } catch {}
       return;
     }
 
-    if (options.install) {
+    if (options.install !== false) {
       console.log('\nInstalling dependencies...');
       try {
-        execSync('npm install', { cwd: targetDir, stdio: 'inherit' });
+        execSync('npm install', { cwd, stdio: 'inherit' });
       } catch (error) {
         console.error('Failed to install dependencies. Run "npm install" manually.');
       }
     }
 
-    console.log(`\nBot installed to ${repoName}/`);
+    console.log('\nBot installed!');
     console.log('\nNext steps:');
-    console.log(`  cd ${repoName}`);
     console.log('  Edit spiral.json to add your bot token');
-    if (!options.install) console.log('  Run: npm install');
     console.log('  Run: spiral run');
+  });
+
+program
+  .command('update')
+  .description('Update bot from GitHub (preserves token and configs)')
+  .option('--no-install', 'Skip npm install')
+  .action(async (options) => {
+    const cwd = process.cwd();
+
+    if (!fs.existsSync(path.join(cwd, 'spiral.json'))) {
+      console.error('Error: spiral.json not found. Run "spiral install" first.');
+      return;
+    }
+
+    if (!fs.existsSync(path.join(cwd, '.git'))) {
+      console.error('Error: Not a git repo. Run "spiral install" first.');
+      return;
+    }
+
+    console.log('Saving configs...');
+
+    const spiralConfig = fs.readFileSync(path.join(cwd, 'spiral.json'), 'utf-8');
+
+    const pluginConfigs = {};
+    const pluginsDir = path.join(cwd, 'plugins');
+    if (fs.existsSync(pluginsDir)) {
+      for (const plugin of fs.readdirSync(pluginsDir)) {
+        const configPath = path.join(pluginsDir, plugin, 'config.json');
+        if (fs.existsSync(configPath)) {
+          pluginConfigs[plugin] = fs.readFileSync(configPath, 'utf-8');
+        }
+      }
+    }
+
+    console.log('Pulling updates...');
+
+    try {
+      execSync('git fetch origin main', { cwd, stdio: 'inherit' });
+      execSync('git reset --hard origin/main', { cwd, stdio: 'inherit' });
+    } catch (error) {
+      console.error('Failed to pull updates.');
+      return;
+    }
+
+    console.log('Restoring configs...');
+
+    fs.writeFileSync(path.join(cwd, 'spiral.json'), spiralConfig);
+
+    if (fs.existsSync(pluginsDir)) {
+      for (const [plugin, config] of Object.entries(pluginConfigs)) {
+        const configPath = path.join(pluginsDir, plugin, 'config.json');
+        if (fs.existsSync(path.join(pluginsDir, plugin))) {
+          fs.writeFileSync(configPath, config);
+        }
+      }
+    }
+
+    if (options.install !== false) {
+      console.log('\nInstalling dependencies...');
+      try {
+        execSync('npm install', { cwd, stdio: 'inherit' });
+      } catch (error) {
+        console.error('Failed to install dependencies. Run "npm install" manually.');
+      }
+    }
+
+    console.log('\nBot updated!');
+    console.log('Run: spiral run');
   });
 
 program
@@ -144,6 +182,63 @@ program
     console.log(`\nSpiralcord Web Manager started!`);
     console.log(`Open http://localhost:${options.port} in your browser`);
     console.log(`Press Ctrl+C to stop`);
+  });
+
+program
+  .command('test')
+  .description('Test all plugins for errors and conflicts')
+  .action(async () => {
+    const pluginsDir = path.join(process.cwd(), 'plugins');
+
+    if (!fs.existsSync(pluginsDir)) {
+      console.error('Error: No plugins directory found. Run "spiral install" first.');
+      process.exit(1);
+    }
+
+    console.log('Testing plugins...\n');
+
+    const SpiralTester = require('../src/test');
+    const tester = new SpiralTester(pluginsDir);
+    const result = await tester.test();
+
+    for (const r of result.results) {
+      const icon = r.status === 'ok' ? '\x1b[32m✓\x1b[0m' :
+                   r.status === 'warning' ? '\x1b[33m⚠\x1b[0m' :
+                   '\x1b[31m✗\x1b[0m';
+
+      const extra = r.commands > 0 ? ` (${r.commands} commands)` : '';
+      console.log(`${icon} ${r.name}${extra}`);
+
+      for (const issue of r.issues) {
+        console.log(`  → ${issue}`);
+      }
+    }
+
+    console.log('\n' + '─'.repeat(40));
+
+    const passedColor = result.errors === 0 ? '\x1b[32m' : '\x1b[31m';
+    console.log(`${passedColor}Results: ${result.passed} passed, ${result.warnings} warnings, ${result.errors} errors\x1b[0m`);
+
+    if (result.details.errors.length > 0) {
+      console.log('\n\x1b[31mErrors:\x1b[0m');
+      for (const err of result.details.errors) {
+        console.log(`  ✗ ${err}`);
+      }
+    }
+
+    if (result.details.warnings.length > 0) {
+      console.log('\n\x1b[33mWarnings:\x1b[0m');
+      for (const warn of result.details.warnings) {
+        console.log(`  ⚠ ${warn}`);
+      }
+    }
+
+    if (result.errors > 0) {
+      console.log('\n\x1b[31mFix errors before running the bot.\x1b[0m');
+      process.exit(1);
+    } else {
+      console.log('\n\x1b[32mAll tests passed! Run "spiral run" to start.\x1b[0m');
+    }
   });
 
 const pluginCmd = program
@@ -373,18 +468,6 @@ pluginCmd
     } else {
       console.log(`Plugin "${name}" not found.`);
     }
-  });
-
-pluginCmd
-  .command('reset')
-  .description('Restore all built-in plugins from package')
-  .action(() => {
-    const cwd = process.cwd();
-    const pluginsDir = path.join(cwd, 'plugins');
-
-    console.log('Restoring built-in plugins from package...');
-    const copied = copyBuiltinPlugins(pluginsDir, true);
-    console.log(`Restored ${copied || 0} plugins`);
   });
 
 pluginCmd

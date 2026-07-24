@@ -10,6 +10,7 @@ COMMAND hug "Hug someone"
     {user.name} gives {args} a warm bear hug!
     {user.name} wraps {args} in a big hug!
   END
+END
 
 COMMAND slap "Slap someone"
   ALIASES smack, hit
@@ -20,6 +21,7 @@ COMMAND slap "Slap someone"
     {user.name} gives {args} a big slap!
     {user.name} smacks {args}!
   END
+END
 
 COMMAND highfive "High five someone"
   ALIASES hf
@@ -30,6 +32,7 @@ COMMAND highfive "High five someone"
     {user.name} and {args} share an epic high five!
     *SLAP* {user.name} high fives {args}!
   END
+END
 
 COMMAND pat "Pat someone's head"
   ALIASES headpat
@@ -40,6 +43,7 @@ COMMAND pat "Pat someone's head"
     {user.name} gives {args} a gentle pat!
     *pat pat* {user.name} pats {args}!
   END
+END
 
 COMMAND wave "Wave at someone"
   ALIASES hello
@@ -49,6 +53,7 @@ COMMAND wave "Wave at someone"
     {user.name} waves enthusiastically!
     {user.name} waves hello to everyone!
   END
+END
 
 COMMAND flip "Flip a coin"
   ALIASES coinflip
@@ -56,6 +61,7 @@ COMMAND flip "Flip a coin"
   EMBED "#FFD700"
   TITLE "Coin Flip"
   DESCRIPTION "Heads!"
+END
 
 COMMAND roll "Roll a dice"
   ALIASES dice
@@ -63,3 +69,4 @@ COMMAND roll "Roll a dice"
   EMBED "#FF6B6B"
   TITLE "Dice Roll"
   DESCRIPTION "You rolled a 6!"
+END
