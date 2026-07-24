@@ -3,9 +3,6 @@
   "token": "MTUyOTg2MjYzMjQxNTI5NzYwNg.GAL75W.coTn8gAi8Pwn4nRU3a4UtvUYHJVjWPH6cvSQIs",
   "prefix": "!",
   "intents": ["Guilds", "GuildMessages", "MessageContent"],
-  "statusType": "online",
-  "activityType": "Playing",
-  "statusMessage": "Spiral Bot | !help",
-  "registerSlashCommands": true,
-  "clientId": "1529862632415297606"
+  "clientId": "1529862632415297606",
+  "disabledCommands": []
 }

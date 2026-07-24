@@ -139,6 +139,35 @@ class SpiralWeb {
         uptime: this.runtime?.client?.uptime || 0
       });
     });
+
+    this.app.get('/api/plugins/:name/api', (req, res) => {
+      try {
+        const name = req.params.name;
+        const api = this.runtime?.pluginManager?.getPluginAPI(name);
+        if (api) {
+          res.json({ success: true, api: Object.keys(api) });
+        } else {
+          res.json({ success: true, api: [] });
+        }
+      } catch (error) {
+        res.status(500).json({ success: false, error: error.message });
+      }
+    });
+
+    this.app.get('/api/hooks', (req, res) => {
+      try {
+        const hooks = {};
+        if (this.runtime?.pluginManager) {
+          const eventNames = this.runtime.pluginManager.eventNames();
+          for (const name of eventNames) {
+            hooks[name] = this.runtime.pluginManager.listenerCount(name);
+          }
+        }
+        res.json({ success: true, hooks });
+      } catch (error) {
+        res.status(500).json({ success: false, error: error.message });
+      }
+    });
   }
 
   start() {

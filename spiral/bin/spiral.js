@@ -7,77 +7,90 @@ const { execSync } = require('child_process');
 
 const program = new Command();
 
+const SPIRAL_PKG_DIR = path.join(__dirname, '..', 'src', 'plugins', 'builtin');
+
+function copyBuiltinPlugins(targetDir, force = false) {
+  if (!fs.existsSync(SPIRAL_PKG_DIR)) {
+    console.error('Built-in plugins directory not found in package.');
+    return;
+  }
+
+  if (!fs.existsSync(targetDir)) {
+    fs.mkdirSync(targetDir, { recursive: true });
+  }
+
+  const plugins = fs.readdirSync(SPIRAL_PKG_DIR);
+  let copied = 0;
+
+  for (const plugin of plugins) {
+    const src = path.join(SPIRAL_PKG_DIR, plugin);
+    const dest = path.join(targetDir, plugin);
+
+    if (!fs.existsSync(path.join(src, 'plugin.json'))) continue;
+    if (fs.existsSync(dest) && !force) {
+      console.log(`  Skipping ${plugin} (already exists)`);
+      continue;
+    }
+
+    if (fs.existsSync(dest)) {
+      fs.rmSync(dest, { recursive: true });
+    }
+
+    fs.cpSync(src, dest, { recursive: true });
+    copied++;
+    console.log(`  Copied ${plugin}`);
+  }
+
+  return copied;
+}
+
 program
   .name('spiral')
   .description('Spiralcord - Discord Bot Runtime & Maker')
-  .version('1.0.0');
+  .version('2.0.0');
 
 program
-  .command('init')
-  .description('Initialize a new Spiralcord bot workspace')
-  .action(() => {
-    const cwd = process.cwd();
+  .command('install <repo>')
+  .description('Clone a Spiralcord bot from GitHub')
+  .option('--no-install', 'Skip npm install')
+  .action(async (repo, options) => {
+    let repoUrl = repo;
 
-    const config = {
-      name: 'My Spiral Bot',
-      token: 'YOUR_DISCORD_TOKEN_HERE',
-      prefix: '!',
-      intents: ['Guilds', 'GuildMessages', 'MessageContent'],
-      statusType: 'online',
-      activityType: 'Playing',
-      statusMessage: 'Spiral Bot | !help',
-      registerSlashCommands: true,
-      clientId: '',
-      onMention: 'Hey {user}! Type !help to see my commands.',
-      disabledCommands: [],
-      enabledPlugins: ['spiral_core', 'spiral_moderation', 'spiral_economy', 'spiral_fun', 'spiral_utilities']
-    };
+    if (!repo.includes('github.com') && !repo.startsWith('http')) {
+      repoUrl = `https://github.com/${repo}`;
+    }
 
-    const samplePluginManifest = {
-      name: 'spiral_greet',
-      version: '1.0.0',
-      description: 'A simple greeting plugin',
-      commands: {
-        hello: {
-          description: 'Say hello',
-          slash: true
-        }
-      }
-    };
+    const repoName = repoUrl.match(/\/([^\/\.]+?)(?:\.git)?$/)?.[1] || 'spiralbot';
+    const targetDir = path.join(process.cwd(), repoName);
 
-    const samplePluginCode = `const { EmbedBuilder } = require('discord.js');
+    if (fs.existsSync(targetDir)) {
+      console.error(`Directory "${repoName}" already exists.`);
+      return;
+    }
 
-module.exports = {
-  commands: {
-    hello: {
-      description: 'Say hello',
-      execute: async (message, args, runtime) => {
-        const embed = new EmbedBuilder()
-          .setColor('#00FF00')
-          .setTitle('Hello!')
-          .setDescription(\`Hello \${message.author.username}! Welcome!\`);
+    console.log(`Cloning ${repoUrl}...`);
+    try {
+      execSync(`git clone ${repoUrl}`, { stdio: 'inherit' });
+    } catch (error) {
+      console.error('Failed to clone repository.');
+      return;
+    }
 
-        await message.reply({ embeds: [embed] });
+    if (options.install) {
+      console.log('\nInstalling dependencies...');
+      try {
+        execSync('npm install', { cwd: targetDir, stdio: 'inherit' });
+      } catch (error) {
+        console.error('Failed to install dependencies. Run "npm install" manually.');
       }
     }
-  }
-};`;
 
-    if (!fs.existsSync(path.join(cwd, 'spiral.json'))) {
-      fs.writeFileSync(path.join(cwd, 'spiral.json'), JSON.stringify(config, null, 2));
-      console.log('Created spiral.json');
-    }
-
-    const pluginsDir = path.join(cwd, 'plugins', 'spiral_greet');
-    if (!fs.existsSync(pluginsDir)) {
-      fs.mkdirSync(pluginsDir, { recursive: true });
-      fs.writeFileSync(path.join(pluginsDir, 'plugin.json'), JSON.stringify(samplePluginManifest, null, 2));
-      fs.writeFileSync(path.join(pluginsDir, 'index.js'), samplePluginCode);
-      console.log('Created plugins/spiral_greet/');
-    }
-
-    console.log('\nSpiralcord workspace initialized!');
-    console.log('Edit spiral.json to add your bot token, then run: spiral run');
+    console.log(`\nBot installed to ${repoName}/`);
+    console.log('\nNext steps:');
+    console.log(`  cd ${repoName}`);
+    console.log('  Edit spiral.json to add your bot token');
+    if (!options.install) console.log('  Run: npm install');
+    console.log('  Run: spiral run');
   });
 
 program
@@ -87,7 +100,7 @@ program
     const configPath = path.join(process.cwd(), 'spiral.json');
 
     if (!fs.existsSync(configPath)) {
-      console.error('Error: spiral.json not found. Run "spiral init" first.');
+      console.error('Error: spiral.json not found. Use "spiral install" to clone a bot.');
       process.exit(1);
     }
 
@@ -144,34 +157,43 @@ pluginCmd
     const pluginsDir = path.join(process.cwd(), 'plugins');
 
     if (!fs.existsSync(pluginsDir)) {
-      console.log('No plugins directory found. Run "spiral init" first.');
+      console.log('No plugins directory found. Use "spiral install" to clone a bot.');
       return;
     }
 
-    const plugins = fs.readdirSync(pluginsDir).filter(f => {
-      const pluginPath = path.join(pluginsDir, f, 'plugin.json');
-      return fs.existsSync(pluginPath);
-    });
+    const enabled = [];
+    const disabled = [];
 
-    if (plugins.length === 0) {
+    const folders = fs.readdirSync(pluginsDir);
+    for (const f of folders) {
+      const isDisabled = f.startsWith('.') && (f.endsWith('.disabled') || !fs.existsSync(path.join(pluginsDir, f, 'plugin.json')));
+      const pluginDirName = f.endsWith('.disabled') ? f.slice(1, -9) : f;
+      const pluginPath = path.join(pluginsDir, pluginDirName, 'plugin.json');
+      const manifestPath = path.join(pluginsDir, f, 'plugin.json');
+
+      const actualManifestPath = fs.existsSync(manifestPath) ? manifestPath : pluginPath;
+      if (fs.existsSync(actualManifestPath)) {
+        const manifest = JSON.parse(fs.readFileSync(actualManifestPath, 'utf-8'));
+        if (isDisabled) {
+          disabled.push(manifest);
+        } else {
+          enabled.push(manifest);
+        }
+      }
+    }
+
+    if (enabled.length === 0 && disabled.length === 0) {
       console.log('No plugins installed.');
       return;
     }
 
-    const configPath = path.join(process.cwd(), 'spiral.json');
-    let config = {};
-    if (fs.existsSync(configPath)) {
-      config = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-    }
-    const enabled = config.enabledPlugins || [];
-
     console.log('Installed plugins:');
-    plugins.forEach(p => {
-      const manifest = JSON.parse(fs.readFileSync(path.join(pluginsDir, p, 'plugin.json'), 'utf-8'));
-      const isEnabled = enabled.includes(manifest.name) || enabled.length === 0;
-      const status = isEnabled ? '[enabled]' : '[disabled]';
-      console.log(`  ${status} ${manifest.name} v${manifest.version}: ${manifest.description}`);
-    });
+    for (const m of enabled) {
+      console.log(`  [enabled]  ${m.name} v${m.version}: ${m.description}`);
+    }
+    for (const m of disabled) {
+      console.log(`  [disabled] ${m.name} v${m.version}: ${m.description}`);
+    }
   });
 
 pluginCmd
@@ -232,17 +254,6 @@ pluginCmd
 
       const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
       console.log(`Installed ${manifest.name} v${manifest.version}`);
-
-      const configPath = path.join(cwd, 'spiral.json');
-      if (fs.existsSync(configPath)) {
-        const config = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-        if (!config.enabledPlugins) config.enabledPlugins = [];
-        if (!config.enabledPlugins.includes(manifest.name)) {
-          config.enabledPlugins.push(manifest.name);
-          fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
-          console.log(`Enabled plugin "${manifest.name}"`);
-        }
-      }
     } catch (error) {
       console.error('Failed to install plugin:', error.message);
       if (fs.existsSync(pluginDir)) {
@@ -255,39 +266,38 @@ pluginCmd
   .command('enable <name>')
   .description('Enable a plugin')
   .action((name) => {
-    const configPath = path.join(process.cwd(), 'spiral.json');
-    if (!fs.existsSync(configPath)) {
-      console.error('Error: spiral.json not found.');
+    const pluginsDir = path.join(process.cwd(), 'plugins');
+    const pluginDir = path.join(pluginsDir, name);
+    const disabledDir = path.join(pluginsDir, `.${name}.disabled`);
+
+    if (fs.existsSync(pluginDir)) {
+      console.log(`Plugin "${name}" is already enabled.`);
       return;
     }
 
-    const config = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-    if (!config.enabledPlugins) config.enabledPlugins = [];
-
-    if (!config.enabledPlugins.includes(name)) {
-      config.enabledPlugins.push(name);
-      fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
+    if (fs.existsSync(disabledDir)) {
+      fs.renameSync(disabledDir, pluginDir);
       console.log(`Plugin "${name}" enabled.`);
-    } else {
-      console.log(`Plugin "${name}" is already enabled.`);
+      return;
     }
+
+    console.error(`Plugin "${name}" not found.`);
   });
 
 pluginCmd
   .command('disable <name>')
-  .description('Disable a plugin')
+  .description('Disable a plugin by renaming its folder')
   .action((name) => {
-    const configPath = path.join(process.cwd(), 'spiral.json');
-    if (!fs.existsSync(configPath)) {
-      console.error('Error: spiral.json not found.');
+    const pluginsDir = path.join(process.cwd(), 'plugins');
+    const pluginDir = path.join(pluginsDir, name);
+    const disabledDir = path.join(pluginsDir, `.${name}.disabled`);
+
+    if (!fs.existsSync(pluginDir)) {
+      console.error(`Plugin "${name}" not found.`);
       return;
     }
 
-    const config = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-    if (!config.enabledPlugins) return;
-
-    config.enabledPlugins = config.enabledPlugins.filter(p => p !== name);
-    fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
+    fs.renameSync(pluginDir, disabledDir);
     console.log(`Plugin "${name}" disabled.`);
   });
 
@@ -309,32 +319,42 @@ pluginCmd
       name: name,
       version: '1.0.0',
       description: `${name} plugin`,
-      commands: {
-        [name]: {
-          description: `${name} command`,
-          slash: true
-        }
+      hooks: ['message_received']
+    };
+
+    const config = {
+      enabled: true,
+      message: `Hello from ${name}!`
+    };
+
+    const schema = {
+      $schema: 'http://json-schema.org/draft-07/schema#',
+      title: `${name} Plugin Config`,
+      type: 'object',
+      properties: {
+        enabled: { type: 'boolean', default: true },
+        message: { type: 'string', default: `Hello from ${name}!` }
       }
     };
 
-    const code = `const { EmbedBuilder } = require('discord.js');
-
-module.exports = {
-  commands: {
-    ${name}: {
-      description: '${name} command',
-      execute: async (message, args, runtime) => {
-        await message.reply('Hello from ${name}!');
+    const code = `module.exports = {
+  hooks: {
+    message_received: async (payload, runtime) => {
+      const { message } = payload;
+      if (message.content.startsWith('!${name}')) {
+        const config = runtime.getPluginConfig('${name}');
+        await message.reply(config.message);
       }
     }
   }
 };`;
 
     fs.writeFileSync(path.join(pluginDir, 'plugin.json'), JSON.stringify(manifest, null, 2));
+    fs.writeFileSync(path.join(pluginDir, 'config.json'), JSON.stringify(config, null, 2));
+    fs.writeFileSync(path.join(pluginDir, 'config.schema.json'), JSON.stringify(schema, null, 2));
     fs.writeFileSync(path.join(pluginDir, 'index.js'), code);
 
     console.log(`Plugin "${name}" created at plugins/${name}/`);
-    console.log('Edit plugin.json to configure, index.js to add logic.');
   });
 
 pluginCmd
@@ -342,13 +362,52 @@ pluginCmd
   .description('Remove a plugin')
   .action((name) => {
     const pluginsDir = path.join(process.cwd(), 'plugins', name);
+    const disabledDir = path.join(process.cwd(), 'plugins', `.${name}.disabled`);
 
     if (fs.existsSync(pluginsDir)) {
       fs.rmSync(pluginsDir, { recursive: true });
       console.log(`Plugin "${name}" removed.`);
+    } else if (fs.existsSync(disabledDir)) {
+      fs.rmSync(disabledDir, { recursive: true });
+      console.log(`Plugin "${name}" removed.`);
     } else {
       console.log(`Plugin "${name}" not found.`);
     }
+  });
+
+pluginCmd
+  .command('reset')
+  .description('Restore all built-in plugins from package')
+  .action(() => {
+    const cwd = process.cwd();
+    const pluginsDir = path.join(cwd, 'plugins');
+
+    console.log('Restoring built-in plugins from package...');
+    const copied = copyBuiltinPlugins(pluginsDir, true);
+    console.log(`Restored ${copied || 0} plugins`);
+  });
+
+pluginCmd
+  .command('edit <name>')
+  .description('Show plugin file location for editing')
+  .action((name) => {
+    const pluginsDir = path.join(process.cwd(), 'plugins', name);
+
+    if (!fs.existsSync(pluginsDir)) {
+      console.error(`Plugin "${name}" not found.`);
+      return;
+    }
+
+    console.log(`Plugin "${name}" files:`);
+    const files = fs.readdirSync(pluginsDir);
+    files.forEach(f => {
+      const fullPath = path.join(pluginsDir, f);
+      const stat = fs.statSync(fullPath);
+      if (stat.isFile()) {
+        console.log(`  ${f}`);
+      }
+    });
+    console.log(`\nDirectory: ${pluginsDir}`);
   });
 
 program.parse();

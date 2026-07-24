@@ -1,0 +1,8 @@
+{
+  "enabled": true,
+  "reply": true,
+  "dmReply": true,
+  "message": "Use `/help` or `{prefix}help` to see my commands!",
+  "embed": false,
+  "embedColor": "#00FF00"
+}

@@ -10,8 +10,8 @@ class SpiralPluginManager extends EventEmitter {
     this.commands = new Map();
     this.pluginAPIs = new Map();
     this.pluginConfigs = new Map();
-    this.hooks = new Map();
     this.loadOrder = [];
+    this.maxListeners = 50;
   }
 
   async loadPlugins(pluginsDir) {
@@ -104,7 +104,6 @@ class SpiralPluginManager extends EventEmitter {
         return;
       }
     } else {
-      console.error(`Plugin ${folder} has no index.js or plugin.dsl`);
       return;
     }
 
@@ -128,7 +127,13 @@ class SpiralPluginManager extends EventEmitter {
 
     if (pluginModule.hooks) {
       for (const [hookName, handler] of Object.entries(pluginModule.hooks)) {
-        this.on(hookName, (payload) => handler(payload, this.runtime));
+        this.on(hookName, async (payload) => {
+          try {
+            await handler(payload, this.runtime);
+          } catch (error) {
+            console.error(`Error in hook ${hookName} from ${manifest.name}:`, error.message);
+          }
+        });
       }
     }
 
@@ -149,7 +154,6 @@ class SpiralPluginManager extends EventEmitter {
     const existing = registrations.find(r => r.plugin === pluginName);
 
     if (existing) {
-      console.warn(`Plugin ${pluginName} re-registered command ${name}`);
       existing.handler = cmd.execute || cmd;
       existing.description = cmd.description || existing.description;
       return;
@@ -228,6 +232,26 @@ class SpiralPluginManager extends EventEmitter {
     }
   }
 
+  async emitHook(eventName, payload) {
+    this.emit(eventName, payload);
+  }
+
+  async emitHookSerial(eventName, payload) {
+    const listeners = this.listeners(eventName);
+    for (const listener of listeners) {
+      await listener(payload);
+    }
+  }
+
+  async emitHookWithResult(eventName, payload) {
+    const listeners = this.listeners(eventName);
+    for (const listener of listeners) {
+      const result = await listener(payload);
+      if (result === true) return true;
+    }
+    return false;
+  }
+
   loadPluginConfig(schemaPath, configPath) {
     let config = {};
 
@@ -235,18 +259,14 @@ class SpiralPluginManager extends EventEmitter {
       try {
         const schema = JSON.parse(fs.readFileSync(schemaPath, 'utf-8'));
         config = this.extractDefaults(schema);
-      } catch (error) {
-        console.error('Failed to load config schema:', error.message);
-      }
+      } catch (error) {}
     }
 
     if (fs.existsSync(configPath)) {
       try {
         const overrides = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
         config = { ...config, ...overrides };
-      } catch (error) {
-        console.error('Failed to load config:', error.message);
-      }
+      } catch (error) {}
     }
 
     return config;
@@ -255,21 +275,14 @@ class SpiralPluginManager extends EventEmitter {
   extractDefaults(schema) {
     const defaults = {};
     if (!schema.properties) return defaults;
-
     for (const [key, prop] of Object.entries(schema.properties)) {
-      if (prop.default !== undefined) {
-        defaults[key] = prop.default;
-      }
+      if (prop.default !== undefined) defaults[key] = prop.default;
     }
     return defaults;
   }
 
   getPluginConfig(pluginName) {
     return this.pluginConfigs.get(pluginName) || {};
-  }
-
-  setPluginConfig(pluginName, config) {
-    this.pluginConfigs.set(pluginName, config);
   }
 
   getPluginAPI(pluginName) {
@@ -290,29 +303,10 @@ class SpiralPluginManager extends EventEmitter {
     };
   }
 
-  enablePlugin(pluginName) {
-    const config = this.runtime.config;
-    if (!config.enabledPlugins) config.enabledPlugins = [];
-    if (!config.enabledPlugins.includes(pluginName)) {
-      config.enabledPlugins.push(pluginName);
-    }
-  }
-
-  disablePlugin(pluginName) {
-    const config = this.runtime.config;
-    if (!config.enabledPlugins) return;
-    config.enabledPlugins = config.enabledPlugins.filter(p => p !== pluginName);
-  }
-
-  isPluginEnabled(pluginName) {
-    const config = this.runtime.config;
-    if (!config.enabledPlugins) return true;
-    return config.enabledPlugins.includes(pluginName);
-  }
-
   compileDSL(dslContent, manifest) {
     const lines = dslContent.split('\n');
     const commands = {};
+
     let currentBlock = null;
     let blockLines = [];
 
@@ -332,18 +326,6 @@ class SpiralPluginManager extends EventEmitter {
         continue;
       }
 
-      if (trimmed.startsWith('HOOK ')) {
-        if (currentBlock) {
-          this.processDSLBlock(currentBlock, blockLines, commands);
-          blockLines = [];
-        }
-        const match = trimmed.match(/HOOK\s+(\S+)/);
-        if (match) {
-          currentBlock = { type: 'hook', name: match[1], actions: [] };
-        }
-        continue;
-      }
-
       if (trimmed === 'END') {
         if (currentBlock) {
           this.processDSLBlock(currentBlock, blockLines, commands);
@@ -353,75 +335,50 @@ class SpiralPluginManager extends EventEmitter {
         continue;
       }
 
-      if (currentBlock) {
-        blockLines.push(trimmed);
-      }
+      if (currentBlock) blockLines.push(trimmed);
     }
 
-    return {
-      commands,
-      init: async (config, runtime) => {}
-    };
+    return { commands, init: async (config, runtime) => {} };
   }
 
   processDSLBlock(block, lines, commands) {
     if (block.type === 'command') {
       for (const line of lines) {
-        if (line.startsWith('ALIASES ')) {
-          block.aliases = line.slice(8).split(',').map(a => a.trim());
-        } else if (line.startsWith('COOLDOWN ')) {
-          block.cooldown = this.parseDuration(line.slice(9));
-        } else if (line.startsWith('REQUIRES_ARGS ')) {
-          block.requiresArgs = line.slice(14).replace(/^["']|["']$/g, '');
-        } else if (line.startsWith('REQUIRES_PERMISSION ')) {
-          block.requiresPermission = line.slice(20);
-        } else if (line.startsWith('ARG ')) {
-          const match = line.match(/ARG\s+(\w+):(.+)/);
-          if (match) block.args.push({ name: match[1], default: match[2] });
-        } else if (line.startsWith('RESPONSE ')) {
-          block.response = line.slice(9).replace(/^["']|["']$/g, '');
-        } else if (line.startsWith('RESPONSE_POOL')) {
-          block.responsePool = [];
-        } else if (line.startsWith('EMBED ')) {
+        if (line.startsWith('ALIASES ')) block.aliases = line.slice(8).split(',').map(a => a.trim());
+        else if (line.startsWith('COOLDOWN ')) block.cooldown = parseInt(line.slice(9)) * 1000;
+        else if (line.startsWith('REQUIRES_ARGS ')) block.requiresArgs = line.slice(14).replace(/^["']|["']$/g, '');
+        else if (line.startsWith('REQUIRES_PERMISSION ')) block.requiresPermission = line.slice(20);
+        else if (line.startsWith('RESPONSE ')) block.response = line.slice(9).replace(/^["']|["']$/g, '');
+        else if (line.startsWith('RESPONSE_POOL')) block.responsePool = [];
+        else if (line.startsWith('EMBED ')) {
           const match = line.match(/EMBED\s+"([^"]+)"/);
           block.embed = { color: match?.[1] || '#00FF00' };
-        } else if (line.startsWith('TITLE ')) {
-          if (block.embed) block.embed.title = line.slice(6).replace(/^["']|["']$/g, '');
-        } else if (line.startsWith('DESCRIPTION ')) {
-          if (block.embed) block.embed.description = line.slice(12).replace(/^["']|["']$/g, '');
-        } else if (block.responsePool !== null && !line.startsWith('TITLE') && !line.startsWith('DESCRIPTION')) {
+        }
+        else if (line.startsWith('TITLE ')) { if (block.embed) block.embed.title = line.slice(6).replace(/^["']|["']$/g, ''); }
+        else if (line.startsWith('DESCRIPTION ')) { if (block.embed) block.embed.description = line.slice(12).replace(/^["']|["']$/g, ''); }
+        else if (block.responsePool !== null && !line.startsWith('TITLE') && !line.startsWith('DESCRIPTION')) {
           block.responsePool.push(line.replace(/^["']|["']$/g, ''));
         }
       }
 
       const blockRef = block;
       const handler = async (message, args, runtime) => {
-        if (blockRef.requiresArgs && (!args || args.length === 0)) {
-          return message.reply(blockRef.requiresArgs);
-        }
-
+        if (blockRef.requiresArgs && (!args || args.length === 0)) return message.reply(blockRef.requiresArgs);
         if (blockRef.requiresPermission && !message.member?.permissions.has(blockRef.requiresPermission)) {
           return message.reply(`You need \`${blockRef.requiresPermission}\` permission.`);
         }
 
         const ctxMap = new Map([
-          ['user.id', message.author.id],
-          ['user.name', message.author.username],
-          ['channel.id', message.channel.id],
-          ['guild.id', message.guild?.id || 'dm'],
-          ['guild.name', message.guild?.name || 'DM'],
-          ['args', args.join(' ')]
+          ['user.id', message.author.id], ['user.name', message.author.username],
+          ['channel.id', message.channel.id], ['guild.id', message.guild?.id || 'dm'],
+          ['guild.name', message.guild?.name || 'DM'], ['args', args.join(' ')]
         ]);
 
-        if (blockRef.response) {
-          return message.reply(this.resolveDSLVars(blockRef.response, ctxMap));
-        }
-
+        if (blockRef.response) return message.reply(this.resolveDSLVars(blockRef.response, ctxMap));
         if (blockRef.responsePool && blockRef.responsePool.length > 0) {
           const response = blockRef.responsePool[Math.floor(Math.random() * blockRef.responsePool.length)];
           return message.reply(this.resolveDSLVars(response, ctxMap));
         }
-
         if (blockRef.embed) {
           const embed = new (require('discord.js').EmbedBuilder)()
             .setColor(this.resolveDSLVars(blockRef.embed.color, ctxMap))
@@ -431,39 +388,16 @@ class SpiralPluginManager extends EventEmitter {
         }
       };
 
-      commands[blockRef.name] = {
-        description: blockRef.description,
-        execute: handler,
-        slash: false
-      };
-
+      commands[blockRef.name] = { description: blockRef.description, execute: handler, slash: false };
       for (const alias of blockRef.aliases) {
-        commands[alias] = {
-          description: blockRef.description,
-          execute: handler,
-          slash: false
-        };
+        commands[alias] = { description: blockRef.description, execute: handler, slash: false };
       }
     }
   }
 
   resolveDSLVars(text, ctxMap) {
     if (!text) return '';
-    return text.replace(/\{(\w+)\}/g, (match, key) => {
-      if (ctxMap.has(key)) return ctxMap.get(key);
-      return match;
-    });
-  }
-
-  parseDuration(str) {
-    const match = str.match(/^(\d+)(s|m|h)$/);
-    if (!match) return 0;
-    const multipliers = { s: 1000, m: 60000, h: 3600000 };
-    return parseInt(match[1]) * multipliers[match[2]];
-  }
-
-  async emitHook(eventName, payload) {
-    this.emit(eventName, payload);
+    return text.replace(/\{(\w+)\}/g, (match, key) => ctxMap.has(key) ? ctxMap.get(key) : match);
   }
 }
 
