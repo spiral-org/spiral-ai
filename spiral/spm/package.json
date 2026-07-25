@@ -1,6 +1,6 @@
 {
   "name": "spm",
-  "version": "2.3.1",
+  "version": "2.5.1",
   "description": "Spiral Plugin Manager - install, create, and manage plugins",
   "main": "./lib/commands.js",
   "bin": {
