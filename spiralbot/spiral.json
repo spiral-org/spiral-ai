@@ -3,6 +3,5 @@
   "token": "DISCORD_TOKEN",
   "prefix": "!",
   "intents": ["Guilds", "GuildMessages", "MessageContent"],
-  "clientId": "1529862632415297606",
   "disabledCommands": []
 }

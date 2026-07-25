@@ -1,6 +1,6 @@
 {
   "name": "spiralcord",
-  "version": "2.2.7",
+  "version": "2.3.0",
   "description": "Spiralcord - Discord Bot Runtime & Maker with Plugin System",
   "main": "src/index.js",
   "types": "src/types/index.d.ts",

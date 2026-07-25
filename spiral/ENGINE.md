@@ -501,7 +501,7 @@ context.user       // Bot's user object
 
 ```
 $ spiral run -R
-[runtime] Starting Spiralcord v2.2.7
+[runtime] Starting Spiralcord v2.3.0
 [runtime] Ready as MyBot#1234 | 5 servers
 [repl] 2 plugin command(s) registered: .greet, .stats
 
@@ -764,4 +764,4 @@ npm install chokidar
 
 ## Version
 
-Spiralcord v2.2.7
+Spiralcord v2.3.0

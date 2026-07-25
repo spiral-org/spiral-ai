@@ -1,6 +1,6 @@
 {
   "name": "spiralcord-full",
-  "version": "2.2.7",
+  "version": "2.3.0",
   "description": "Spiralcord Full - Discord Bot Runtime with Voice, Music, AI, Database & Image Support",
   "main": "src/index.js",
   "types": "src/types/index.d.ts",
