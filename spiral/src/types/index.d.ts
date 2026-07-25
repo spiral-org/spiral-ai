@@ -5,6 +5,7 @@ export interface SpiralConfig {
   intents: string[];
   clientId: string;
   disabledCommands: string[];
+  perGuildSlash?: boolean;
 }
 
 export interface SpiralPluginManifest {
@@ -91,6 +92,7 @@ export interface SpiralRuntime {
   getAllCommands(): Map<string, any>;
   getPluginConfig(pluginName: string): SpiralPluginConfig;
   getPluginAPI(pluginName: string): Record<string, (...args: any[]) => any> | null;
+  registerSlashCommands(clientId: string, commands: any[], options?: { guilds?: any[] }): Promise<void>;
   emitHook(eventName: string, payload: any): Promise<void>;
   emitHookSerial(eventName: string, payload: any): Promise<void>;
   emitHookWithResult(eventName: string, payload: any): Promise<boolean>;

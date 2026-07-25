@@ -13,7 +13,7 @@ class SpiralPluginManager extends EventEmitter {
     this.pluginAPIs = new Map();
     this.pluginConfigs = new Map();
     this.loadOrder = [];
-    this.maxListeners = 50;
+    this.setMaxListeners(50);
     this._cache = new Map();
     this._hookCleanups = [];
   }

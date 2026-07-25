@@ -137,16 +137,30 @@ class SpiralRuntime {
     const intents = this.config.intents || ['Guilds', 'GuildMessages', 'MessageContent'];
     const map = {
       'Guilds': GatewayIntentBits.Guilds,
-      'GuildMessages': GatewayIntentBits.GuildMessages,
-      'MessageContent': GatewayIntentBits.MessageContent,
       'GuildMembers': GatewayIntentBits.GuildMembers,
+      'GuildModeration': GatewayIntentBits.GuildModeration,
+      'GuildEmojisAndStickers': GatewayIntentBits.GuildEmojisAndStickers,
+      'GuildIntegrations': GatewayIntentBits.GuildIntegrations,
+      'GuildWebhooks': GatewayIntentBits.GuildWebhooks,
+      'GuildInvites': GatewayIntentBits.GuildInvites,
       'GuildVoiceStates': GatewayIntentBits.GuildVoiceStates,
+      'GuildPresences': GatewayIntentBits.GuildPresences,
+      'GuildMessages': GatewayIntentBits.GuildMessages,
+      'GuildMessageReactions': GatewayIntentBits.GuildMessageReactions,
+      'GuildMessageTyping': GatewayIntentBits.GuildMessageTyping,
       'DirectMessages': GatewayIntentBits.DirectMessages,
-      'GuildPresences': GatewayIntentBits.GuildPresences
+      'DirectMessageReactions': GatewayIntentBits.DirectMessageReactions,
+      'DirectMessageTyping': GatewayIntentBits.DirectMessageTyping,
+      'MessageContent': GatewayIntentBits.MessageContent,
+      'GuildScheduledEvents': GatewayIntentBits.GuildScheduledEvents,
+      'AutoModerationConfiguration': GatewayIntentBits.AutoModerationConfiguration,
+      'AutoModerationExecution': GatewayIntentBits.AutoModerationExecution,
+      'GuildMessagePolls': GatewayIntentBits.GuildMessagePolls,
+      'UserThreads': GatewayIntentBits.UserThreads
     };
     return intents.map(i => {
       if (map[i] !== undefined) return map[i];
-      console.warn(`[runtime] Unknown intent "${i}", defaulting to Guilds`);
+      console.warn(`[runtime] Unknown intent "${i}", skipping. Valid intents: ${Object.keys(map).join(', ')}`);
       return GatewayIntentBits.Guilds;
     });
   }
@@ -309,6 +323,48 @@ class SpiralRuntime {
 
   getPluginAPI(pluginName) {
     return this.pluginManager.getPluginAPI(pluginName);
+  }
+
+  async registerSlashCommands(clientId, commands, options = {}) {
+    const { REST } = require('@discordjs/rest');
+    const { Routes } = require('discord-api-types/v10');
+
+    if (!clientId) throw new Error('[runtime] registerSlashCommands: clientId is required');
+
+    const token = this.config.token;
+    if (!token) throw new Error('[runtime] registerSlashCommands: no token in config');
+
+    const rest = new REST({ version: '10' }).setToken(token);
+
+    const body = commands.map(cmd => {
+      if (cmd.toJSON) return cmd.toJSON();
+      return cmd;
+    });
+
+    const BATCH_SIZE = 100;
+
+    if (this.config.perGuildSlash) {
+      const guilds = options.guilds || [...this.client.guilds.cache.values()];
+      console.log(`[runtime] Registering ${body.length} slash commands in ${guilds.length} guild(s)...`);
+
+      for (const guild of guilds) {
+        const guildId = guild.id || guild;
+        for (let i = 0; i < body.length; i += BATCH_SIZE) {
+          const batch = body.slice(i, i + BATCH_SIZE);
+          await rest.put(Routes.applicationGuildCommands(clientId, guildId), { body: batch });
+        }
+        const name = guild.name || guildId;
+        console.log(`[runtime] Registered in ${name}`);
+      }
+    } else {
+      console.log(`[runtime] Registering ${body.length} slash commands globally...`);
+      for (let i = 0; i < body.length; i += BATCH_SIZE) {
+        const batch = body.slice(i, i + BATCH_SIZE);
+        await rest.put(Routes.applicationCommands(clientId), { body: batch });
+      }
+    }
+
+    console.log(`[runtime] Slash commands registered.`);
   }
 }
 

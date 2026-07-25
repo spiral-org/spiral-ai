@@ -153,14 +153,23 @@ async function startBot(config) {
 
 program
   .command('run')
-  .description('Start the bot runtime')
-  .option('-R, --realtime', 'Start with auto-reload and REPL console')
+  .description('Start the bot runtime (with REPL console by default)')
+  .option('-N, --normal', 'Start without auto-reload or REPL console')
   .action(async (options) => {
     try {
       const config = await loadConfig();
       if (!config) return;
 
-      if (options.realtime) {
+      if (options.normal) {
+        const runtime = await startBot(config);
+        console.log('Bot is running! Press Ctrl+C to stop.');
+
+        process.on('SIGINT', async () => {
+          console.log('\nShutting down...');
+          await runtime.stop();
+          process.exit(0);
+        });
+      } else {
         const chokidar = (() => {
           try {
             const resolved = require.resolve('chokidar', { paths: [process.cwd()] });
@@ -168,7 +177,7 @@ program
           } catch { return null; }
         })();
         if (!chokidar) {
-          console.error('Error: "spiral run -R" requires chokidar. Run: npm install chokidar');
+          console.error('Error: "spiral run" requires chokidar. Run: npm install chokidar');
           process.exit(1);
         }
 
@@ -500,15 +509,6 @@ program
           console.log('\nShutting down...');
           watcher.close();
           if (runtime) await runtime.stop();
-          process.exit(0);
-        });
-      } else {
-        const runtime = await startBot(config);
-        console.log('Bot is running! Press Ctrl+C to stop.');
-
-        process.on('SIGINT', async () => {
-          console.log('\nShutting down...');
-          await runtime.stop();
           process.exit(0);
         });
       }
