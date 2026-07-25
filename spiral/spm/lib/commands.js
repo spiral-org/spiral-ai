@@ -4,7 +4,7 @@ const { execFileSync } = require('child_process');
 
 const HOME = process.env.HOME || process.env.USERPROFILE;
 const SPIRAL_DIR = path.join(HOME, '.spiralcord');
-const PLUGINS_DIR = path.join(SPIRAL_DIR, 'plugins');
+const PLUGINS_DIR = path.join(process.cwd(), 'plugins');
 
 const c = {
   red: (s) => `\x1b[31m${s}\x1b[0m`,
