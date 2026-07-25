@@ -255,6 +255,21 @@ class SpiralPluginManager extends EventEmitter {
     return result;
   }
 
+  getReplCommands() {
+    const result = {};
+    for (const [pluginName, { module: mod }] of this.plugins) {
+      if (mod.repl) {
+        for (const [cmdName, cmd] of Object.entries(mod.repl)) {
+          result[cmdName] = {
+            ...cmd,
+            plugin: pluginName
+          };
+        }
+      }
+    }
+    return result;
+  }
+
   async executeCommand(name, message, args) {
     const cmd = this.getCommand(name);
     if (!cmd) return false;

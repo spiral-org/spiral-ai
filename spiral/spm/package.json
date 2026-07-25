@@ -2,7 +2,7 @@
   "name": "spm",
   "version": "2.2.7",
   "description": "Spiral Plugin Manager - install, create, and manage plugins",
-  "main": "./bin/spm.js",
+  "main": "./lib/commands.js",
   "bin": {
     "spm": "./bin/spm.js"
   },
@@ -19,6 +19,7 @@
   },
   "files": [
     "bin/",
+    "lib/",
     "README.md"
   ]
 }

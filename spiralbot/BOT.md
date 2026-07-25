@@ -11,7 +11,7 @@
 7. [Config System](#config-system)
 8. [Commands API](#commands-api)
 9. [Hooks & Events](#hooks--events)
-10. [Inter-API Communication](#inter-plugin-communication)
+10. [Inter-Plugin Communication](#inter-plugin-communication)
 11. [Discord.js Integration](#discordjs-integration)
 12. [Buttons, Select Menus & Modals](#components)
 13. [Voice & Music](#voice--music)
@@ -20,8 +20,9 @@
 16. [Image Manipulation](#image-manipulation)
 17. [CLI Commands](#cli-commands)
 18. [Plugin Manager (spm)](#plugin-manager-spm)
-19. [Testing](#testing)
-20. [Deployment](#deployment)
+19. [REPL Console](#repl-console)
+20. [Testing](#testing)
+21. [Deployment](#deployment)
 
 ---
 
@@ -208,6 +209,9 @@ module.exports = {
 
   // Discord event handlers
   hooks: {},
+
+  // REPL commands for interactive console
+  repl: {},
 
   // API exposed to other plugins
   api: {}
@@ -908,7 +912,48 @@ module.exports = {
 
 ## Database Access
 
-### SQLite (simple, file-based)
+### Built-in JSON Database
+
+Spiralcord includes a built-in JSON database (`data.json`). No setup required.
+
+```js
+module.exports = {
+  commands: {
+    addxp: {
+      description: 'Add XP to yourself',
+      usage: '<amount>',
+      execute: async (message, args, runtime) => {
+        const amount = parseInt(args[0]) || 10;
+        const key = `${message.author.id}.xp`;
+        const newXP = runtime.db.add(key, amount);
+        await message.reply(`XP: ${newXP}`);
+      }
+    },
+
+    myxp: {
+      description: 'Check your XP',
+      execute: async (message, args, runtime) => {
+        const xp = runtime.db.get(`${message.author.id}.xp`, 0);
+        await message.reply(`Your XP: ${xp}`);
+      }
+    }
+  }
+};
+```
+
+### Database API
+
+| Method | Description |
+|--------|-------------|
+| `runtime.db.get(key, default)` | Get value (supports dot notation) |
+| `runtime.db.set(key, value)` | Set value |
+| `runtime.db.add(key, amount)` | Add to number (creates if missing) |
+| `runtime.db.delete(key)` | Delete a key |
+| `runtime.db.has(key)` | Check if key exists |
+| `runtime.db.all()` | Get all data |
+| `runtime.db.clear()` | Clear all data |
+
+### SQLite (alternative)
 
 ```bash
 npm install better-sqlite3
@@ -937,57 +982,6 @@ module.exports = {
       execute: async (message, args, runtime) => {
         const user = db.prepare('SELECT * FROM users WHERE id = ?').get(message.author.id);
         await message.reply(`XP: ${user?.xp || 0} | Level: ${user?.level || 1}`);
-      }
-    },
-
-    addxp: {
-      description: 'Add XP',
-      usage: '<amount>',
-      execute: async (message, args, runtime) => {
-        const amount = parseInt(args[0]) || 10;
-        const id = message.author.id;
-
-        db.prepare(`
-          INSERT INTO users (id, xp) VALUES (?, ?)
-          ON CONFLICT(id) DO UPDATE SET xp = xp + ?
-        `).run(id, amount, amount);
-
-        await message.reply(`Added ${amount} XP!`);
-      }
-    }
-  }
-};
-```
-
-### MongoDB
-
-```bash
-npm install mongoose
-```
-
-```js
-const mongoose = require('mongoose');
-
-const userSchema = new mongoose.Schema({
-  id: String,
-  xp: { type: Number, default: 0 },
-  level: { type: Number, default: 1 }
-});
-
-const User = mongoose.model('User', userSchema);
-
-module.exports = {
-  async init(config, runtime) {
-    await mongoose.connect(config.mongoUri || 'mongodb://localhost:27017/mybot');
-  },
-
-  commands: {
-    xp: {
-      description: 'Check XP',
-      execute: async (message, args, runtime) => {
-        let user = await User.findOne({ id: message.author.id });
-        if (!user) user = await User.create({ id: message.author.id });
-        await message.reply(`XP: ${user.xp} | Level: ${user.level}`);
       }
     }
   }
@@ -1044,40 +1038,6 @@ module.exports = {
 };
 ```
 
-### Resize Images with Sharp
-
-```bash
-npm install sharp
-```
-
-```js
-const sharp = require('sharp');
-
-module.exports = {
-  commands: {
-    resize: {
-      description: 'Resize an image',
-      usage: '<width> <height>',
-      execute: async (message, args, runtime) => {
-        if (!message.attachments.size) return message.reply('Attach an image!');
-
-        const attachment = message.attachments.first();
-        const w = parseInt(args[0]) || 256;
-        const h = parseInt(args[1]) || 256;
-
-        const response = await fetch(attachment.url);
-        const buffer = Buffer.from(await response.arrayBuffer());
-
-        const resized = await sharp(buffer).resize(w, h).png().toBuffer();
-        const file = new AttachmentBuilder(resized, { name: 'resized.png' });
-
-        await message.reply({ files: [file] });
-      }
-    }
-  }
-};
-```
-
 ---
 
 ## CLI Commands
@@ -1087,6 +1047,7 @@ module.exports = {
 | Command | Description |
 |---------|-------------|
 | `spiral run` | Start the bot |
+| `spiral run -R` | Start with auto-reload + REPL console |
 | `spiral dev` | Start with auto-reload on file changes |
 | `spiral web` | Open plugin manager UI |
 | `spiral test` | Test all plugins for errors |
@@ -1099,7 +1060,6 @@ module.exports = {
 |---------|-------------|
 | `spiral install <repo>` | Clone bot from GitHub |
 | `spiral update` | Update spiralcord to latest version |
-| `spiral doctor` | Check bot health and configuration |
 
 ---
 
@@ -1121,7 +1081,7 @@ npm install -g spm
 
 | Command | Description |
 |---------|-------------|
-| `spm install <source>` | Install from GitHub or npm |
+| `spm install <source>` | Install from GitHub |
 | `spm list` | List installed plugins |
 | `spm enable <plugin>` | Enable a plugin |
 | `spm disable <plugin>` | Disable a plugin |
@@ -1129,66 +1089,91 @@ npm install -g spm
 | `spm create <name> -t dsl` | Create DSL plugin |
 | `spm create <name> -t voice` | Create voice plugin |
 | `spm create <name> -t ai` | Create AI plugin |
-| `spm search <query>` | Search npm for plugins |
 | `spm test <plugin>` | Test a plugin |
 | `spm remove <plugin>` | Remove a plugin |
 | `spm info <plugin>` | Show plugin info |
 | `spm update` | Update all plugins |
 
+### Shared Commands Module
+
+spm uses a shared commands module (`spm/lib/commands.js`) that both the CLI and the interactive REPL use. This means:
+
+- Same logic for both CLI and REPL
+- Functions return `{ success, message }` for clean integration
+- Uses `execFileSync` for security (no shell injection)
+
 ---
 
-## Built-in Database
+## REPL Console
 
-Spiralcord includes a built-in JSON database (`data.json`). No setup required.
+Start with `spiral run -R` for an interactive console:
 
-### In JavaScript Plugins
+```
+$ spiral run -R
+[runtime] Starting Spiralcord v2.2.7
+[runtime] Ready as MyBot#1234 | 5 servers
+[repl] 2 plugin command(s) registered: .greet, .stats
+
+spiral> .status
+Uptime: 0h 2m 30s | Servers: 5 | Users: 200
+
+spiral> spm.plugins
+  ● spiral_core v1.0.0 — Core plugin
+  ● my-plugin v1.0.0 — My custom plugin
+
+spiral> .greet
+Hello User!
+
+spiral> .reload
+Plugins reloaded.
+
+spiral> .exit
+Bot continues running. Press Ctrl+C to stop.
+```
+
+### Bot REPL Commands
+
+| Command | Description |
+|---------|-------------|
+| `.status` | Show uptime, servers, users |
+| `.reload` | Hot-reload all plugins |
+| `.stop` | Stop the bot |
+| `.commands` | List all registered commands |
+| `.help` | Show available commands |
+
+### SPM REPL Commands
+
+| Command | Description |
+|---------|-------------|
+| `spm.plugins` | List installed plugins |
+| `spm.install <source>` | Install from GitHub |
+| `spm.create <name>` | Create new plugin |
+| `spm.enable <name>` | Enable plugin |
+| `spm.disable <name>` | Disable plugin |
+| `spm.remove <name>` | Remove plugin |
+| `spm.test <name>` | Test plugin |
+| `spm.info <name>` | Show plugin info |
+| `spm.update` | Update all plugins |
+
+### Plugin REPL Commands
+
+Plugins can register custom commands for the REPL:
 
 ```js
 module.exports = {
-  commands: {
-    addxp: {
-      description: 'Add XP to yourself',
-      usage: '<amount>',
-      execute: async (message, args, runtime) => {
-        const amount = parseInt(args[0]) || 10;
-        const key = `${message.author.id}.xp`;
-        const newXP = runtime.db.add(key, amount);
-        await message.reply(`XP: ${newXP}`);
-      }
-    },
-
-    myxp: {
-      description: 'Check your XP',
-      execute: async (message, args, runtime) => {
-        const xp = runtime.db.get(`${message.author.id}.xp`, 0);
-        await message.reply(`Your XP: ${xp}`);
-      }
-    },
-
-    resetxp: {
-      description: 'Reset your XP',
-      execute: async (message, args, runtime) => {
-        runtime.db.delete(`${message.author.id}.xp`);
-        await message.reply('XP reset!');
+  name: 'my-plugin',
+  repl: {
+    greet: {
+      description: 'Say hello',
+      execute: async (args, context) => {
+        return `Hello ${context.user.username}!`;
       }
     }
   }
 };
 ```
 
-### Database API
-
-| Method | Description |
-|--------|-------------|
-| `runtime.db.get(key, default)` | Get value (supports dot notation) |
-| `runtime.db.set(key, value)` | Set value |
-| `runtime.db.add(key, amount)` | Add to number (creates if missing) |
-| `runtime.db.delete(key)` | Delete a key |
-| `runtime.db.has(key)` | Check if key exists |
-| `runtime.db.all()` | Get all data |
-| `runtime.db.clear()` | Clear all data |
-
-Data is stored in `data.json` in your bot folder.
+Then in the REPL: `spiral> .greet`
 
 ---
 

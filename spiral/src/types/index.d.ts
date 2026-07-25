@@ -44,11 +44,26 @@ export interface SpiralHooks {
   [key: string]: ((payload: any, runtime: SpiralRuntime) => Promise<void>) | undefined;
 }
 
+export interface ReplContext {
+  runtime: SpiralRuntime;
+  client: any;
+  db: SpiralDB;
+  manager: SpiralPluginManager;
+  config: SpiralConfig;
+  user: any;
+}
+
+export interface PluginReplCommand {
+  description: string;
+  execute: (args: string[], context: ReplContext) => Promise<string | void> | string | void;
+}
+
 export interface SpiralPlugin {
   init?: (config: SpiralPluginConfig, runtime: SpiralRuntime) => Promise<void>;
   commands?: Record<string, SpiralCommand>;
   keywords?: Record<string, (message: any, args: string[], runtime: SpiralRuntime) => Promise<void>>;
   hooks?: SpiralHooks;
+  repl?: Record<string, PluginReplCommand>;
   api?: Record<string, (...args: any[]) => any>;
 }
 
@@ -66,6 +81,7 @@ export interface SpiralRuntime {
   config: SpiralConfig;
   client: any;
   db: SpiralDB;
+  pluginManager: SpiralPluginManager;
   startTime: number;
   start(): Promise<void>;
   restart(): Promise<void>;
@@ -78,6 +94,16 @@ export interface SpiralRuntime {
   emitHook(eventName: string, payload: any): Promise<void>;
   emitHookSerial(eventName: string, payload: any): Promise<void>;
   emitHookWithResult(eventName: string, payload: any): Promise<boolean>;
+}
+
+export interface SpiralPluginManager {
+  loadPlugins(pluginsDir: string): Promise<void>;
+  reloadPlugins(): Promise<void>;
+  getCommand(name: string): any;
+  getAllCommands(): Map<string, any>;
+  getReplCommands(): Record<string, PluginReplCommand & { plugin: string }>;
+  getSlashCommands(): Array<{ name: string; description: string }>;
+  executeCommand(name: string, message: any, args: string[]): Promise<void>;
 }
 
 export interface SpiralTester {

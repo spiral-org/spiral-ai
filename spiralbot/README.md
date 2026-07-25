@@ -69,7 +69,64 @@ spm enable <name>  # Enable plugin
 spm disable <name> # Disable plugin
 spm remove <name>  # Remove plugin
 spm test <name>    # Test plugin
+spm info <name>    # Show plugin info
 ```
+
+## Development
+
+### Auto-reload
+
+```bash
+spiral dev
+```
+
+Watches `plugins/` and `src/` for changes and auto-reloads.
+
+### Interactive REPL
+
+```bash
+spiral run -R
+```
+
+Starts the bot with auto-reload + interactive console:
+
+```
+spiral> .status
+Uptime: 0h 5m 30s | Servers: 5 | Users: 200
+
+spiral> spm.plugins
+  ● spiral_core v1.0.0 — Core plugin
+  ● spiral_economy v1.0.0 — Economy system
+
+spiral> .reload
+Plugins reloaded.
+
+spiral> .exit
+Bot continues running.
+```
+
+#### Bot REPL Commands
+
+| Command | Description |
+|---------|-------------|
+| `.status` | Show uptime, servers, users |
+| `.reload` | Hot-reload all plugins |
+| `.stop` | Stop the bot |
+| `.commands` | List all registered commands |
+
+#### SPM REPL Commands
+
+| Command | Description |
+|---------|-------------|
+| `spm.plugins` | List installed plugins |
+| `spm.install <source>` | Install from GitHub |
+| `spm.create <name>` | Create new plugin |
+| `spm.enable <name>` | Enable plugin |
+| `spm.disable <name>` | Disable plugin |
+| `spm.remove <name>` | Remove plugin |
+| `spm.test <name>` | Test plugin |
+| `spm.info <name>` | Show plugin info |
+| `spm.update` | Update all plugins |
 
 ## Configuration
 

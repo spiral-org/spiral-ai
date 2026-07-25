@@ -69,6 +69,18 @@ module.exports = {
     guild_left: async (payload, runtime) => {}
   },
 
+  // REPL commands for interactive console
+  repl: {
+    mycmd: {
+      description: 'My REPL command',
+      execute: async (args, context) => {
+        // context.runtime, context.client, context.db
+        // context.manager, context.config, context.user
+        return 'Hello from REPL!';
+      }
+    }
+  },
+
   // API exposed to other plugins
   api: {
     getData: () => { return { key: 'value' }; }
@@ -107,6 +119,7 @@ END
 | Keyword | Example | Description |
 |---------|---------|-------------|
 | `COMMAND` | `COMMAND name "description"` | Create a command |
+| `SLASH_COMMAND` | `SLASH_COMMAND name "description"` | Create a slash command |
 | `ALIASES` | `ALIASES hi, hey` | Alternative names |
 | `COOLDOWN` | `COOLDOWN 5` | Seconds between uses |
 | `REQUIRES_ARGS` | `REQUIRES_ARGS "msg"` | Error if no args |
@@ -116,6 +129,13 @@ END
 | `EMBED` | `EMBED "#FF0000"` | Send colored embed |
 | `TITLE` | `TITLE "text"` | Embed title |
 | `DESCRIPTION` | `DESCRIPTION "text"` | Embed description |
+| `BUTTON` | `BUTTON "label" STYLE Success ACTION command` | Add button |
+| `SELECT` | `SELECT "placeholder" OPTION "label" VALUE "val"` | Add select menu |
+| `DB_SET` | `DB_SET key value` | Set database value |
+| `DB_GET` | `DB_GET key` | Get database value |
+| `DB_ADD` | `DB_ADD key 10` | Add to number |
+| `DB_DELETE` | `DB_DELETE key` | Delete key |
+| `DB_RESPONSE` | `DB_RESPONSE "key"` | Use DB value in response |
 | `END` | `END` | Close block |
 
 ### DSL Variables
@@ -128,6 +148,8 @@ END
 | `{guild.id}` | Server ID |
 | `{guild.name}` | Server name |
 | `{args}` | Command arguments |
+| `{db_value}` | Last DB_GET or DB_ADD result |
+| `{db_response}` | DB_RESPONSE value |
 
 ## Config System
 
@@ -184,10 +206,38 @@ Available in commands/hooks as `runtime`:
 ```js
 runtime.client          // Discord.js client
 runtime.config          // spiral.json config
+runtime.db              // Built-in JSON database
+runtime.pluginManager   // Plugin manager instance
 runtime.getPluginConfig('plugin_name')  // Get another plugin's config
 runtime.getPluginAPI('plugin_name')     // Get another plugin's API
 runtime.getAllCommands()                 // List all commands
+runtime.emitHook('event', payload)      // Emit custom hook
 ```
+
+## REPL Commands
+
+Plugins can register commands for the interactive REPL (`spiral run -R`):
+
+```js
+module.exports = {
+  repl: {
+    greet: {
+      description: 'Say hello',
+      execute: async (args, context) => {
+        // context.runtime    - SpiralRuntime instance
+        // context.client     - Discord.js client
+        // context.db         - Built-in database
+        // context.manager    - Plugin manager
+        // context.config     - spiral.json config
+        // context.user       - Bot's user object
+        return `Hello ${context.user.username}!`;
+      }
+    }
+  }
+};
+```
+
+Then in the REPL: `spiral> .greet`
 
 ## Testing
 
@@ -200,9 +250,15 @@ Checks: syntax errors, command conflicts, missing files, config issues.
 ## Installing Plugins
 
 ```bash
-spiral plugin install <repo-url>    # From GitHub
-spiral plugin enable <name>
-spiral plugin disable <name>
+spm install <source>         # Install from GitHub
+spm list                     # List installed
+spm enable <name>            # Enable plugin
+spm disable <name>           # Disable plugin
+spm create <name>            # Create new plugin
+spm test <name>              # Test a plugin
+spm remove <name>            # Remove a plugin
+spm info <name>              # Show plugin info
+spm update                   # Update all plugins
 ```
 
 ## Hook Events
@@ -225,7 +281,6 @@ spiral plugin disable <name>
 If two plugins register the same command name:
 
 ```json
-// plugin.json
 {
   "collision_policy": "error"      // refuse to load
   "collision_policy": "first-wins" // first plugin keeps command

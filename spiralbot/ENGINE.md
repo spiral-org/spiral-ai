@@ -13,8 +13,9 @@ Complete technical documentation of how Spiralcord works.
 7. [DSL System](#dsl-system)
 8. [Configuration](#configuration)
 9. [Plugin API](#plugin-api)
-10. [Speed Optimizations](#speed-optimizations)
-11. [Creating Plugins](#creating-plugins)
+10. [REPL Console](#repl-console)
+11. [Speed Optimizations](#speed-optimizations)
+12. [Creating Plugins](#creating-plugins)
 
 ---
 
@@ -23,6 +24,9 @@ Complete technical documentation of how Spiralcord works.
 ```
 spiralcord/
 ├── bin/spiral.js          # CLI entry point
+├── spm/
+│   ├── bin/spm.js         # SPM CLI
+│   └── lib/commands.js    # Shared SPM command functions
 ├── src/
 │   ├── runtime.js         # Core runtime (thin shell)
 │   ├── plugins/
@@ -71,6 +75,8 @@ class SpiralRuntime {
 |--------|-------------|
 | `runtime.client` | Discord.js Client instance |
 | `runtime.config` | Bot configuration from spiral.json |
+| `runtime.db` | Built-in JSON key-value database |
+| `runtime.pluginManager` | Plugin manager instance |
 | `runtime.getCommand(name)` | Get a registered command |
 | `runtime.getAllCommands()` | Get all commands as Map |
 | `runtime.getPluginConfig(name)` | Get plugin's config.json |
@@ -90,8 +96,9 @@ The plugin manager handles:
 2. **Dependencies** - Resolves plugin order
 3. **Commands** - Registers command handlers
 4. **Hooks** - Event subscription system
-5. **DSL** - Compiles DSL to executable commands
-6. **Config** - Loads per-plugin configuration
+5. **REPL** - Collects plugin REPL commands
+6. **DSL** - Compiles DSL to executable commands
+7. **Config** - Loads per-plugin configuration
 
 ### Loading Process
 
@@ -99,21 +106,18 @@ The plugin manager handles:
 1. Read plugins/ directory
 2. Read each plugin.json manifest
 3. Resolve dependencies (topological sort)
-4. Load plugins in parallel (Promise.all)
-5. Register commands, hooks, APIs
+4. Load plugins sequentially (ensures ordering)
+5. Register commands, hooks, REPL commands, APIs
 ```
 
-### Parallel Loading
+### Sequential Loading
+
+Plugins are loaded in dependency order, one at a time:
 
 ```javascript
-// Old (slow):
 for (const plugin of sorted) {
-  await this.loadPlugin(plugin);  // Sequential
+  await this.loadPlugin(plugin);  // Sequential for reliability
 }
-
-// New (fast):
-const loadPromises = sorted.map(p => this.loadPlugin(p));
-await Promise.all(loadPromises);  // Parallel
 ```
 
 ---
@@ -413,31 +417,116 @@ const myPlugin = runtime.getPluginAPI('spiral_myplugin');
 const data = myPlugin.getUserData(userId);
 ```
 
-### Built-in Plugin APIs
+---
 
-| Plugin | API Methods |
-|--------|-------------|
-| `spiral_presence` | `setStatus()`, `setActivity()`, `setCustomStatus()`, `rotateStatus()`, `stopRotation()`, `getStatus()` |
-| `spiral_mention` | `getMentionMessage()` |
-| `spiral_ai` | `clearHistory()`, `getHistory()` |
+## REPL Console
+
+Spiralcord includes an interactive REPL console via `spiral run -R`.
+
+### Starting
+
+```bash
+spiral run -R
+```
+
+This starts the bot with:
+- Auto-reload on file changes (requires chokidar)
+- Interactive REPL console
+- Plugin management via `spm.*` commands
+- Custom commands from plugins
+
+### REPL Commands
+
+**Bot commands:**
+
+| Command | Description |
+|---------|-------------|
+| `.status` | Show uptime, servers, users |
+| `.reload` | Hot-reload all plugins |
+| `.stop` | Stop the bot |
+| `.commands` | List all registered commands |
+| `.help` | Show available commands |
+
+**SPM commands:**
+
+| Command | Description |
+|---------|-------------|
+| `spm.plugins` | List installed plugins |
+| `spm.install <source>` | Install from GitHub |
+| `spm.create <name>` | Create new plugin |
+| `spm.enable <name>` | Enable plugin |
+| `spm.disable <name>` | Disable plugin |
+| `spm.remove <name>` | Remove plugin |
+| `spm.test <name>` | Test plugin |
+| `spm.info <name>` | Show plugin info |
+| `spm.update` | Update all plugins |
+
+### Plugin REPL Commands
+
+Plugins can register custom REPL commands:
+
+```javascript
+module.exports = {
+  name: 'my-plugin',
+  commands: { ... },
+  repl: {
+    greet: {
+      description: 'Say hello',
+      execute: async (args, context) => {
+        return `Hello ${context.user.username}!`;
+      }
+    },
+    stats: {
+      description: 'Show custom stats',
+      execute: async (args, context) => {
+        return `Custom stat: ${context.db.get('mystats')}`;
+      }
+    }
+  }
+};
+```
+
+### REPL Context
+
+```javascript
+context.runtime    // SpiralRuntime instance
+context.client     // Discord.js client
+context.db         // Built-in database
+context.manager    // Plugin manager
+context.config     // spiral.json config
+context.user       // Bot's user object
+```
+
+### REPL Example
+
+```
+$ spiral run -R
+[runtime] Starting Spiralcord v2.2.7
+[runtime] Ready as MyBot#1234 | 5 servers
+[repl] 2 plugin command(s) registered: .greet, .stats
+
+spiral> .status
+Uptime: 0h 2m 30s | Servers: 5 | Users: 200
+
+spiral> spm.plugins
+  ● spiral_core v1.0.0 — Core plugin
+  ● my-plugin v1.0.0 — My custom plugin
+
+spiral> .greet
+Hello User!
+
+spiral> .reload
+Plugins reloaded.
+
+spiral> .exit
+Bot continues running. Press Ctrl+C to stop.
+```
 
 ---
 
 ## Speed Optimizations
 
-### 1. Parallel Plugin Loading
-
-```javascript
-// Before: Sequential (~2s for 10 plugins)
-for (const plugin of plugins) {
-  await loadPlugin(plugin);
-}
-
-// After: Parallel (~700ms for 10 plugins)
-await Promise.all(plugins.map(p => loadPlugin(p)));
-```
-
-### 2. Async File Operations
+### 1. Async File Operations
 
 ```javascript
 // Before: Blocks event loop
@@ -447,7 +536,7 @@ const data = fs.readFileSync(path, 'utf-8');
 const data = await fs.promises.readFile(path, 'utf-8');
 ```
 
-### 3. Faster Restart
+### 2. Faster Restart
 
 ```javascript
 // Before: Destroy → Create → Login
@@ -463,7 +552,7 @@ _bindEvents();
 await client.login(token);
 ```
 
-### 4. Module Cache Clearing
+### 3. Module Cache Clearing
 
 ```javascript
 // Clear require cache for hot reload
@@ -505,6 +594,16 @@ module.exports = {
     }
   },
 
+  // REPL commands
+  repl: {
+    mycmd: {
+      description: 'My REPL command',
+      execute: async (args, context) => {
+        return 'Hello from REPL!';
+      }
+    }
+  },
+
   // API for other plugins
   api: {
     doSomething: () => {
@@ -532,6 +631,7 @@ END
 - [ ] Create `plugin.json` with name, version, description
 - [ ] Create `index.js` or `plugin.dsl`
 - [ ] Optionally add `config.json` and `config.schema.json`
+- [ ] Optionally add `repl` commands for interactive console
 - [ ] Test with `spiral run`
 - [ ] Add to README if publishing
 
@@ -543,15 +643,13 @@ END
 |---------|-------------|
 | `spiral install <repo>` | Clone bot from GitHub |
 | `spiral run` | Start bot |
+| `spiral run -R` | Start with auto-reload + REPL |
+| `spiral dev` | Start with auto-reload |
 | `spiral web` | Start web manager |
-| `spiral plugin list` | List plugins |
-| `spiral plugin install <repo>` | Install single plugin |
-| `spiral plugin enable <name>` | Enable plugin |
-| `spiral plugin disable <name>` | Disable plugin |
-| `spiral plugin create <name>` | Create new plugin |
-| `spiral plugin remove <name>` | Remove plugin |
-| `spiral plugin reset` | Restore built-in plugins |
-| `spiral plugin edit <name>` | Show plugin files |
+| `spiral test` | Test all plugins |
+| `spiral doctor` | Check bot health |
+| `spiral update` | Update spiralcord |
+| `spiral plugin <cmd>` | Delegate to SPM |
 
 ---
 
@@ -613,7 +711,6 @@ COMMAND hello "Say hello"
     Hey {user.name}!
     Hi there!
   END
-END
 ```
 
 ---
@@ -629,9 +726,9 @@ END
 
 ### Command not working
 
-1. Check command is registered: `spiral plugin list`
+1. Check command is registered: `spiral test`
 2. Check not in `disabledCommands`
-3. Check plugin is enabled (folder not `.disabled`)
+3. Check plugin is enabled
 4. Check command spelling
 
 ### Bot shows offline
@@ -640,6 +737,14 @@ END
 2. Check `spiral_presence` plugin is enabled
 3. Check `config.json` has correct statusType
 4. Check console for `[presence]` errors
+
+### chokidar not found
+
+`spiral dev` and `spiral run -R` require chokidar in your project:
+
+```bash
+npm install chokidar
+```
 
 ---
 
@@ -653,9 +758,10 @@ END
 | `plugins/*/plugin.dsl` | DSL plugin code |
 | `plugins/*/config.json` | Plugin runtime config |
 | `plugins/*/config.schema.json` | Config defaults/schema |
+| `data.json` | Built-in database |
 
 ---
 
 ## Version
 
-Spiralcord v2.0.0
+Spiralcord v2.2.7

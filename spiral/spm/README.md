@@ -1,10 +1,15 @@
 # spm - Spiral Plugin Manager
 
-A CLI tool for managing Spiral plugins.
+A CLI tool for managing Spiral plugins. Included with spiralcord.
 
 ## Installation
 
 ```bash
+# Included with spiralcord
+npm install -g spiralcord
+spm --help
+
+# Or standalone
 npm install -g spm
 ```
 
@@ -13,25 +18,20 @@ npm install -g spm
 ### Install a plugin
 
 ```bash
-# From GitHub
-spm install https://github.com/user/spiral-plugin-name
+# From GitHub (user/repo)
 spm install user/spiral-plugin-name
 
-# From npm
-spm install spiral-plugin-name
-spm install name  # shorthand
+# From GitHub (full URL)
+spm install https://github.com/user/spiral-plugin-name
+
+# From git URL
+spm install git@github.com:user/spiral-plugin-name.git
 ```
 
 ### List installed plugins
 
 ```bash
 spm list
-```
-
-### Search for plugins
-
-```bash
-spm search <query>
 ```
 
 ### Enable/disable plugins
@@ -44,10 +44,10 @@ spm disable <plugin>
 ### Create new plugin
 
 ```bash
-spm create <name>
-spm create <name> -t dsl
-spm create <name> -t voice
-spm create <name> -t ai
+spm create <name>              # JavaScript plugin (default)
+spm create <name> -t dsl       # DSL plugin
+spm create <name> -t voice     # Voice plugin
+spm create <name> -t ai        # AI plugin
 ```
 
 ### Test a plugin
@@ -74,6 +74,20 @@ spm info <plugin>
 spm update
 ```
 
+## Access via spiral CLI
+
+```bash
+spiral plugin list
+spiral plugin install <source>
+spiral plugin enable <name>
+spiral plugin disable <name>
+spiral plugin create <name>
+spiral plugin test <name>
+spiral plugin remove <name>
+spiral plugin info <name>
+spiral plugin update
+```
+
 ## Templates
 
 - `js` - JavaScript plugin (default)
@@ -81,7 +95,7 @@ spm update
 - `voice` - Voice plugin
 - `ai` - AI plugin
 
-## Plugin Structure
+## Plugin Storage
 
 Plugins are stored in `~/.spiralcord/plugins/`
 
