@@ -1631,7 +1631,7 @@ The registry is a single JSON file (`registry.json`) hosted in the GitHub repo `
   "$schema": "https://spiralcord.dev/schemas/registry/v1.json",
   "version": 1,
   "updated": "2026-07-26T12:00:00Z",
-  "spiralcord_version": "100.0.0",
+  "spiralcord_version": "1.0.0",
   "plugins": [
     {
       "name": "spiral_economy",
@@ -2047,7 +2047,7 @@ POST https://api.spiralcord.dev/stats/install
 Body: {
   "plugin": "spiral_economy",
   "version": "1.2.0",
-  "spiralcord_version": "100.0.0",
+  "spiralcord_version": "1.0.0",
   "node_version": "20.5.0",
   "platform": "linux",
   "anonymous_id": "<random-hash>"
@@ -3065,7 +3065,7 @@ Interactive D3.js force-directed graph:
 ### README Badges
 
 ```markdown
-[![Spiralcord](https://img.shields.io/badge/Spiralcord-100.0.0-blue)](https://npmjs.com/package/spiralcord)
+[![Spiralcord](https://img.shields.io/badge/Spiralcord-1.0.0-blue)](https://npmjs.com/package/spiralcord)
 [![License](https://img.shields.io/badge/License-Custom-green)](LICENSE)
 [![npm](https://img.shields.io/npm/v/spiralcord)](https://npmjs.com/package/spiralcord)
 ```

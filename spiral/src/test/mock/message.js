@@ -22,8 +22,15 @@ class MockMessage {
     this.attachments = data.attachments || [];
     this.embeds = data.embeds || [];
     this.reactions = new Map();
+    this._mentionUsers = new Map();
+    if (data.mentions) {
+      for (const user of data.mentions) {
+        const u = user instanceof MockUser ? user : new MockUser(user);
+        this._mentionUsers.set(u.id, u);
+      }
+    }
+    const mentionUsers = this._mentionUsers;
     this.mentions = {
-      users: new Map(),
       members: new Map(),
       roles: new Map(),
       channels: new Map(),
@@ -31,21 +38,14 @@ class MockMessage {
       here: false,
       crosspostedChannels: new Map(),
       repliedUser: null,
-      has: (user) => this.mentions.users.has(user.id || user),
+      has: (user) => mentionUsers.has(user.id || user),
       users: {
-        cache: this.mentions.users,
-        first: () => this.mentions.users.values().next().value || null,
-        size: this.mentions.users.size,
-        keys: () => this.mentions.users.keys()
+        cache: mentionUsers,
+        first: () => mentionUsers.values().next().value || null,
+        get size() { return mentionUsers.size; },
+        keys: () => mentionUsers.keys()
       }
     };
-
-    if (data.mentions) {
-      for (const user of data.mentions) {
-        const u = user instanceof MockUser ? user : new MockUser(user);
-        this.mentions.users.set(u.id, u);
-      }
-    }
   }
 
   async reply(content, options = {}) {
