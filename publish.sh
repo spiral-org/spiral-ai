@@ -1,8 +1,8 @@
 #!/bin/bash
-# Publish both spiralcord and spiralcord-full to npm (with obfuscation)
+# Publish spiralcord to npm (with obfuscation + bytecode compilation)
 # Usage: ./publish.sh <version>
-# Runs from workspace root — obfuscate-custom.js and publish.sh live here,
-# outside the published package.
+# Runs from workspace root — obfuscate-custom.js, compile-bytecode.js
+# and publish.sh live here, outside the published package.
 
 set -e
 
@@ -11,7 +11,7 @@ SPIRAL_DIR="$(cd "$(dirname "$0")/spiral" && pwd)"
 
 if [ -z "$VERSION" ]; then
   echo "Usage: ./publish.sh <version>"
-  echo "Example: ./publish.sh 2.5.0"
+  echo "Example: ./publish.sh 2.7.0"
   exit 1
 fi
 
@@ -20,6 +20,7 @@ cp "$SPIRAL_DIR/package.json" "$SPIRAL_DIR/package.json.bak"
 trap 'mv "$SPIRAL_DIR/package.json.bak" "$SPIRAL_DIR/package.json" 2>/dev/null; git checkout -- spiral/bin/ spiral/src/ spiral/spm/ 2>/dev/null; echo "Restored originals."' EXIT
 
 echo "Publishing v${VERSION}..."
+echo ""
 
 # Update versions
 sed -i "s/\"version\": \".*\"/\"version\": \"${VERSION}\"/" "$SPIRAL_DIR/package.json"
@@ -28,10 +29,24 @@ sed -i "s/\"version\": \".*\"/\"version\": \"${VERSION}\"/" "$SPIRAL_DIR/spm/pac
 
 echo "Updated version to ${VERSION} in package.json, package-full.json, spm/package.json"
 
+# Confirmation before obfuscation + compilation
+echo ""
+echo "Ready to obfuscate and compile 29 files. Continue? (y/n)"
+read -r CONFIRM
+if [ "$CONFIRM" != "y" ]; then
+  echo "Aborted."
+  exit 1
+fi
+
 # Obfuscate
 echo ""
 echo "Obfuscating with custom encoding..."
 node "$(dirname "$0")/obfuscate-custom.js"
+
+# Compile to embedded bytecode
+echo ""
+echo "Compiling to embedded bytecode..."
+node "$(dirname "$0")/compile-bytecode.js"
 
 # Navigate to spiral/ for npm publish
 cd "$SPIRAL_DIR"
@@ -46,17 +61,6 @@ else
   npm publish
 fi
 
-# Check if spiralcord-full already published
-if npm view spiralcord-full@$VERSION version 2>/dev/null; then
-  echo ""
-  echo "spiralcord-full@$VERSION already exists on npm, skipping."
-else
-  echo ""
-  echo "Publishing spiralcord-full@${VERSION}..."
-  cp package-full.json package.json
-  npm publish
-fi
-
 # Restore originals (trap also does this)
 cd "$SPIRAL_DIR/.."
 git checkout -- spiral/bin/ spiral/src/ spiral/spm/ 2>/dev/null
@@ -64,5 +68,4 @@ mv "$SPIRAL_DIR/package.json.bak" "$SPIRAL_DIR/package.json" 2>/dev/null
 
 echo ""
 echo "Done! Published v${VERSION}:"
-echo "  - spiralcord@${VERSION} (minimal: discord.js + CLI)"
-echo "  - spiralcord-full@${VERSION} (everything: voice, music, AI, database, canvas)"
+echo "  - spiralcord@${VERSION}"

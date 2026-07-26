@@ -28,14 +28,11 @@
     "express": "^4.21.0"
   },
   "engines": {
-    "node": ">=16.0.0"
+    "node": ">=18.0.0"
   },
   "files": [
     "bin/",
     "src/",
     "spm/"
-  ],
-  "devDependencies": {
-    "javascript-obfuscator": "^5.5.0"
-  }
+  ]
 }
