@@ -6,6 +6,15 @@ const HOME = process.env.HOME || process.env.USERPROFILE;
 const SPIRAL_DIR = path.join(HOME, '.spiralcord');
 const PLUGINS_DIR = path.join(process.cwd(), 'plugins');
 
+function loadConfigIfExists() {
+  const configPath = path.join(process.cwd(), 'spiral.json');
+  try {
+    return JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+  } catch {
+    return null;
+  }
+}
+
 const c = {
   red: (s) => `\x1b[31m${s}\x1b[0m`,
   green: (s) => `\x1b[32m${s}\x1b[0m`,
@@ -105,11 +114,23 @@ async function listPlugins() {
   return result(true, output);
 }
 
+const { resolvePlugin, isPlainName } = require('./registry');
+
 async function installPlugin(source) {
   ensureDirs();
-  const parsed = parseGitHubSource(source);
+
+  let resolved = source;
+  if (isPlainName(source)) {
+    const config = loadConfigIfExists();
+    const url = await resolvePlugin(source, config?.registryUrl);
+    if (url) {
+      resolved = url;
+    }
+  }
+
+  const parsed = parseGitHubSource(resolved);
   if (!parsed) {
-    return result(false, c.red('\nInvalid source. Use: spm install <user/repo> or <github-url>\n'));
+    return result(false, c.red('\nPlugin not found. Use: spm install <user/repo>, <github-url>, or <registry-name>\n'));
   }
 
   const { url, name } = parsed;

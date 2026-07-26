@@ -6,6 +6,7 @@ export interface SpiralConfig {
   clientId: string;
   disabledCommands: string[];
   perGuildSlash?: boolean;
+  registryUrl?: string;
 }
 
 export interface SpiralPluginManifest {
