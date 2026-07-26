@@ -131,9 +131,33 @@ async function loadConfig() {
     return null;
   }
 
-  if (!config.token || config.token === '') {
-    console.error('Error: Set your bot token in spiral.json');
-    return null;
+  if (!config.token || config.token === '' || config.token === 'YOUR_DISCORD_TOKEN_HERE' || (typeof config.token === 'string' && config.token.length < 50)) {
+    console.error('[runtime] Bot token is missing or invalid.');
+
+    const { password, isCancel, intro, outro, log } = require('@clack/prompts');
+    const { saveSpiralConfig } = require('../src/onboard/config-scanner');
+
+    intro('Token Setup');
+
+    const token = await password({
+      message: 'Enter your bot token:',
+      mask: '▪',
+      validate(value) {
+        if (!value || value.length < 50) return 'Token seems too short. Discord tokens are 70+ characters.';
+      }
+    });
+
+    if (isCancel(token)) {
+      console.error('Operation cancelled.');
+      return null;
+    }
+
+    config.token = token;
+    await saveSpiralConfig(configPath, config);
+    log.success('Token saved to spiral.json');
+
+    outro('Token configured. Restarting...');
+    return config;
   }
 
   if (!Array.isArray(config.intents)) {
@@ -765,6 +789,26 @@ program
     } else {
       console.log(`\x1b[31m${issues} issue(s) found. Fix them before running the bot.\x1b[0m`);
     }
+  });
+
+program
+  .command('onboard')
+  .description('Interactive bot setup wizard')
+  .action(async () => {
+    const { onboard } = require('../src/onboard');
+    const configPath = path.join(process.cwd(), 'spiral.json');
+    const pluginsDir = path.join(process.cwd(), 'plugins');
+    await onboard(configPath, pluginsDir);
+  });
+
+program
+  .command('add <field>')
+  .description('Add or edit a field in spiral.json')
+  .option('--value <value>', 'Value to set (non-interactive)')
+  .action(async (field, options) => {
+    const { addField } = require('../src/onboard');
+    const configPath = path.join(process.cwd(), 'spiral.json');
+    await addField(configPath, field, options.value);
   });
 
 program.parse();
