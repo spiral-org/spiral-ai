@@ -1,6 +1,6 @@
 {
   "name": "spiralcord",
-  "version": "2.6.0",
+  "version": "0.1.0",
   "description": "Spiralcord - Lightweight Discord Bot Runtime with Plugin-Only Architecture",
   "main": "src/index.js",
   "types": "src/types/index.d.ts",
