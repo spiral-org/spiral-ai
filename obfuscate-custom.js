@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 const fs = require('fs');
 const path = require('path');
-const JavaScriptObfuscator = require(path.join(__dirname, 'spiral', 'node_modules', 'javascript-obfuscator'));
+const JavaScriptObfuscator = require('javascript-obfuscator');
 
 const ROOT = path.join(__dirname, 'spiral');
 
