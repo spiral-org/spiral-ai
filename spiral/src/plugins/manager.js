@@ -16,6 +16,7 @@ class SpiralPluginManager extends EventEmitter {
     this.setMaxListeners(50);
     this._cache = new Map();
     this._hookCleanups = [];
+    this._cooldowns = new Map();
   }
 
   async loadPlugins(pluginsDir) {
@@ -170,6 +171,18 @@ class SpiralPluginManager extends EventEmitter {
       }
     }
 
+    const spiPath = dslPath.replace('plugin.dsl', 'plugin.spi');
+    try {
+      await fs.access(spiPath);
+      const spiContent = await fs.readFile(spiPath, 'utf-8');
+      const { SpiCompiler } = require('../spi/compiler');
+      return new SpiCompiler().compile(spiContent, manifest);
+    } catch (error) {
+      if (error.code !== 'ENOENT') {
+        console.error(`[manager] Failed to load ${spiPath}:`, error.message);
+      }
+    }
+
     try {
       await fs.access(dslPath);
       const dslContent = await fs.readFile(dslPath, 'utf-8');
@@ -246,10 +259,17 @@ class SpiralPluginManager extends EventEmitter {
 
   getSlashCommands() {
     const result = [];
+    const typeMap = { user: 6, string: 3, integer: 4, boolean: 5, channel: 7, role: 8, mentionable: 9, number: 10, attachment: 11 };
     for (const [name, registrations] of this.commands) {
       const cmd = registrations[0];
       if (cmd && cmd.slash) {
-        result.push({ name, description: cmd.description, plugin: cmd.plugin });
+        const options = (cmd.options || []).map(o => ({
+          type: typeMap[o.type] || 3,
+          name: o.name,
+          description: o.description,
+          required: o.required || false
+        }));
+        result.push({ name, description: cmd.description, plugin: cmd.plugin, options });
       }
     }
     return result;
@@ -388,9 +408,9 @@ class SpiralPluginManager extends EventEmitter {
         if (match) {
           currentBlock = {
             type: 'command', name: match[1], description: match[2],
-            aliases: [], cooldown: 0, requiresArgs: null, requiresPermission: null,
+            aliases: [], cooldown: 0, cooldownMessage: null, requiresArgs: null, requiresPermission: null,
             response: null, responsePool: null, embed: null, slash: isSlash,
-            buttons: [], selects: [], dbOps: [], selectPlaceholder: null
+            buttons: [], selects: [], dbOps: [], selectPlaceholder: null, options: []
           };
         } else {
           currentBlock = null;
@@ -425,11 +445,14 @@ class SpiralPluginManager extends EventEmitter {
     const dslKeywords = [
       'ALIASES', 'COOLDOWN', 'REQUIRES_ARGS', 'REQUIRES_PERMISSION',
       'RESPONSE', 'RESPONSE_POOL', 'EMBED', 'TITLE', 'DESCRIPTION',
-      'BUTTON', 'SELECT', 'DB_SET', 'DB_GET', 'DB_ADD', 'DB_DELETE', 'DB_RESPONSE'
+      'FIELD', 'THUMBNAIL', 'IMAGE', 'FOOTER', 'TIMESTAMP', 'AUTHOR',
+      'BUTTON', 'SELECT', 'DB_SET', 'DB_GET', 'DB_ADD', 'DB_DELETE', 'DB_RESPONSE',
+      'OPTION', 'COOLDOWN_MESSAGE'
     ];
 
     for (const line of lines) {
       if (line.startsWith('ALIASES ')) block.aliases = line.slice(8).split(',').map(a => a.trim());
+      else if (line.startsWith('COOLDOWN_MESSAGE ')) block.cooldownMessage = line.slice(17).replace(/^["']|["']$/g, '');
       else if (line.startsWith('COOLDOWN ')) {
         const val = parseInt(line.slice(9), 10);
         block.cooldown = isNaN(val) ? 0 : val * 1000;
@@ -440,10 +463,21 @@ class SpiralPluginManager extends EventEmitter {
       else if (line.startsWith('RESPONSE_POOL')) block.responsePool = [];
       else if (line.startsWith('EMBED ')) {
         const match = line.match(/EMBED\s+"([^"]+)"/);
-        block.embed = { color: match?.[1] || '#00FF00' };
+        block.embed = { color: match?.[1] || '#00FF00', fields: [] };
       }
       else if (line.startsWith('TITLE ')) { if (block.embed) block.embed.title = line.slice(6).replace(/^["']|["']$/g, ''); }
       else if (line.startsWith('DESCRIPTION ')) { if (block.embed) block.embed.description = line.slice(12).replace(/^["']|["']$/g, ''); }
+      else if (line.startsWith('FIELD ')) {
+        if (block.embed) {
+          const fMatch = line.match(/FIELD\s+"([^"]+)"\s+"([^"]+)"(?:\s+INLINE)?/);
+          if (fMatch) block.embed.fields.push({ name: fMatch[1], value: fMatch[2], inline: line.includes('INLINE') });
+        }
+      }
+      else if (line.startsWith('THUMBNAIL ')) { if (block.embed) block.embed.thumbnail = line.slice(10).replace(/^["']|["']$/g, ''); }
+      else if (line.startsWith('IMAGE ')) { if (block.embed) block.embed.image = line.slice(6).replace(/^["']|["']$/g, ''); }
+      else if (line.startsWith('FOOTER ')) { if (block.embed) block.embed.footer = line.slice(7).replace(/^["']|["']$/g, ''); }
+      else if (line.startsWith('AUTHOR ')) { if (block.embed) block.embed.author = line.slice(7).replace(/^["']|["']$/g, ''); }
+      else if (line.startsWith('TIMESTAMP')) { if (block.embed) block.embed.timestamp = true; }
       else if (line.startsWith('BUTTON ')) {
         const bMatch = line.match(/BUTTON\s+"([^"]+)"\s+STYLE\s+(\w+)\s+ACTION\s+(\S+)/);
         if (bMatch) block.buttons.push({ label: bMatch[1], style: bMatch[2], action: bMatch[3] });
@@ -458,6 +492,10 @@ class SpiralPluginManager extends EventEmitter {
           if (sPlaceholder) block.selectPlaceholder = sPlaceholder[1];
         }
       }
+      else if (line.startsWith('OPTION ')) {
+        const oMatch = line.match(/OPTION\s+(\w+)\s+(\S+)\s+"([^"]+)"\s*(REQUIRED|OPTIONAL)?/);
+        if (oMatch) block.options.push({ type: oMatch[1], name: oMatch[2], description: oMatch[3], required: oMatch[4] === 'REQUIRED' });
+      }
       else if (line.startsWith('DB_SET ')) {
         const dbMatch = line.match(/DB_SET\s+(\S+)\s+(.+)/);
         if (dbMatch) block.dbOps.push({ op: 'set', key: dbMatch[1], value: dbMatch[2].replace(/^["']|["']$/g, '') });
@@ -467,8 +505,12 @@ class SpiralPluginManager extends EventEmitter {
         if (dbMatch) block.dbOps.push({ op: 'get', key: dbMatch[1] });
       }
       else if (line.startsWith('DB_ADD ')) {
-        const dbMatch = line.match(/DB_ADD\s+(\S+)\s+(-?\d+)/);
-        if (dbMatch) block.dbOps.push({ op: 'add', key: dbMatch[1], amount: parseInt(dbMatch[2], 10) });
+        const dbMatch = line.match(/DB_ADD\s+(\S+)\s+(.+)/);
+        if (dbMatch) {
+          const raw = dbMatch[2].trim();
+          const num = parseInt(raw, 10);
+          block.dbOps.push({ op: 'add', key: dbMatch[1], amountExpr: isNaN(num) ? raw : num });
+        }
       }
       else if (line.startsWith('DB_DELETE ')) {
         const dbMatch = line.match(/DB_DELETE\s+(\S+)/);
@@ -491,65 +533,138 @@ class SpiralPluginManager extends EventEmitter {
         return message.reply(`You need \`${blockRef.requiresPermission}\` permission.`);
       }
 
+      const cmdKey = `${blockRef.name}:${message.author.id}`;
+      if (blockRef.cooldown > 0) {
+        const now = Date.now();
+        const last = manager._cooldowns.get(cmdKey) || 0;
+        if (now - last < blockRef.cooldown) {
+          const remaining = Math.ceil((blockRef.cooldown - (now - last)) / 1000);
+          const msg = (blockRef.cooldownMessage || 'Slow down! Wait {cooldown_remaining} seconds.')
+            .replace('{cooldown_remaining}', remaining);
+          return message.reply(msg);
+        }
+        manager._cooldowns.set(cmdKey, now);
+      }
+
+      const guildId = message.guild?.id || 'dm';
       const ctxMap = new Map([
         ['user.id', message.author.id], ['user.name', message.author.username],
-        ['channel.id', message.channel.id], ['guild.id', message.guild?.id || 'dm'],
+        ['channel.id', message.channel.id], ['guild.id', guildId],
         ['guild.name', message.guild?.name || 'DM'], ['args', (args || []).join(' ')]
       ]);
 
-      for (const dbOp of blockRef.dbOps) {
-        const key = manager._resolveDSLVars(dbOp.key, ctxMap);
-        const userId = message.author.id;
-        const fullKey = `${userId}.${key}`;
+      const resolveDBKey = (rawKey) => {
+        const key = manager._resolveDSLVars(rawKey, ctxMap);
+        if (key.startsWith('user:')) return `${message.author.id}.${key.slice(5)}`;
+        if (key.startsWith('guild:')) return `${guildId}.${key.slice(6)}`;
+        if (key.startsWith('global:')) return key.slice(7);
+        return `${message.author.id}.${key}`;
+      };
 
+      for (const dbOp of blockRef.dbOps) {
         if (dbOp.op === 'set') {
           const val = manager._resolveDSLVars(dbOp.value, ctxMap);
           const num = parseFloat(val);
-          runtime.db.set(fullKey, isNaN(num) ? val : num);
+          runtime.db.set(resolveDBKey(dbOp.key), isNaN(num) ? val : num);
         } else if (dbOp.op === 'get') {
-          const val = runtime.db.get(fullKey);
+          const val = runtime.db.get(resolveDBKey(dbOp.key));
           ctxMap.set('db_value', val !== null ? String(val) : '0');
         } else if (dbOp.op === 'add') {
-          const newVal = runtime.db.add(fullKey, dbOp.amount);
+          let amount;
+          if (typeof dbOp.amountExpr === 'number') {
+            amount = dbOp.amountExpr;
+          } else {
+            const resolved = manager._resolveDSLVars(dbOp.amountExpr, ctxMap);
+            amount = parseInt(resolved, 10);
+            if (isNaN(amount)) amount = 0;
+          }
+          const newVal = runtime.db.add(resolveDBKey(dbOp.key), amount);
           ctxMap.set('db_value', String(newVal));
         } else if (dbOp.op === 'delete') {
-          runtime.db.delete(fullKey);
+          runtime.db.delete(resolveDBKey(dbOp.key));
         } else if (dbOp.op === 'response') {
-          const val = runtime.db.get(fullKey);
+          const val = runtime.db.get(resolveDBKey(dbOp.key));
           ctxMap.set('db_response', val !== null ? String(val) : '0');
         }
       }
 
-      if (blockRef.response) return message.reply(manager._resolveDSLVars(blockRef.response, ctxMap));
-      if (blockRef.responsePool && blockRef.responsePool.length > 0) {
-        const response = blockRef.responsePool[Math.floor(Math.random() * blockRef.responsePool.length)];
-        return message.reply(manager._resolveDSLVars(response, ctxMap));
-      }
-      if (blockRef.embed) {
+      const buildEmbed = () => {
+        if (!blockRef.embed) return null;
         const embed = new EmbedBuilder()
           .setColor(manager._resolveDSLVars(blockRef.embed.color, ctxMap))
           .setTitle(manager._resolveDSLVars(blockRef.embed.title || '', ctxMap))
           .setDescription(manager._resolveDSLVars(blockRef.embed.description || '', ctxMap));
-        return message.reply({ embeds: [embed] });
+        if (blockRef.embed.fields) {
+          for (const f of blockRef.embed.fields) {
+            embed.addFields({ name: manager._resolveDSLVars(f.name, ctxMap), value: manager._resolveDSLVars(f.value, ctxMap), inline: f.inline });
+          }
+        }
+        if (blockRef.embed.thumbnail) embed.setThumbnail(manager._resolveDSLVars(blockRef.embed.thumbnail, ctxMap));
+        if (blockRef.embed.image) embed.setImage(manager._resolveDSLVars(blockRef.embed.image, ctxMap));
+        if (blockRef.embed.footer) embed.setFooter({ text: manager._resolveDSLVars(blockRef.embed.footer, ctxMap) });
+        if (blockRef.embed.author) embed.setAuthor({ name: manager._resolveDSLVars(blockRef.embed.author, ctxMap) });
+        if (blockRef.embed.timestamp) embed.setTimestamp();
+        return embed;
+      };
+
+      const buildComponents = () => {
+        const components = [];
+        if (blockRef.buttons.length > 0) {
+          const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+          const styleMap = { primary: ButtonStyle.Primary, secondary: ButtonStyle.Secondary, success: ButtonStyle.Success, danger: ButtonStyle.Danger, link: ButtonStyle.Link };
+          const row = new ActionRowBuilder();
+          for (const b of blockRef.buttons) {
+            row.addComponents(new ButtonBuilder().setCustomId(b.action).setLabel(b.label).setStyle(styleMap[b.style.toLowerCase()] || ButtonStyle.Secondary));
+          }
+          components.push(row);
+        }
+        if (blockRef.selects.length > 0) {
+          const { ActionRowBuilder, StringSelectMenuBuilder } = require('discord.js');
+          const row = new ActionRowBuilder();
+          const menu = new StringSelectMenuBuilder()
+            .setCustomId(blockRef.name + '_select')
+            .setPlaceholder(blockRef.selectPlaceholder || 'Select an option')
+            .addOptions(blockRef.selects.map(s => ({ label: s.label, value: s.value })));
+          row.addComponents(menu);
+          components.push(row);
+        }
+        return components.length > 0 ? components : undefined;
+      };
+
+      const replyPayload = {};
+      const embed = buildEmbed();
+      if (embed) replyPayload.embeds = [embed];
+      const components = buildComponents();
+      if (components) replyPayload.components = components;
+
+      if (blockRef.response) {
+        replyPayload.content = manager._resolveDSLVars(blockRef.response, ctxMap);
+        return message.reply(replyPayload);
       }
+      if (blockRef.responsePool && blockRef.responsePool.length > 0) {
+        const response = blockRef.responsePool[Math.floor(Math.random() * blockRef.responsePool.length)];
+        replyPayload.content = manager._resolveDSLVars(response, ctxMap);
+        return message.reply(replyPayload);
+      }
+      if (embed) return message.reply(replyPayload);
     };
 
     commands[blockRef.name] = {
       description: blockRef.description, execute: handler,
-      slash: blockRef.slash || false
+      slash: blockRef.slash || false, options: blockRef.options || []
     };
     for (const alias of blockRef.aliases) {
       commands[alias] = { description: blockRef.description, execute: handler, slash: false };
     }
 
     if (blockRef.slash) {
-      slashCommands.push({ name: blockRef.name, description: blockRef.description });
+      slashCommands.push({ name: blockRef.name, description: blockRef.description, options: blockRef.options || [] });
     }
   }
 
   _resolveDSLVars(text, ctxMap) {
     if (!text) return '';
-    return text.replace(/\{(\w+)\}/g, (match, key) => ctxMap.has(key) ? ctxMap.get(key) : match);
+    return text.replace(/\{([\w.]+)\}/g, (match, key) => ctxMap.has(key) ? ctxMap.get(key) : match);
   }
 }
 

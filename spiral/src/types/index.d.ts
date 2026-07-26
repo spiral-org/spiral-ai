@@ -106,7 +106,7 @@ export interface SpiralPluginManager {
   getCommand(name: string): any;
   getAllCommands(): Map<string, any>;
   getReplCommands(): Record<string, PluginReplCommand & { plugin: string }>;
-  getSlashCommands(): Array<{ name: string; description: string; plugin: string }>;
+  getSlashCommands(): Array<{ name: string; description: string; plugin: string; options: Array<{ type: number; name: string; description: string; required: boolean }> }>;
   executeCommand(name: string, message: any, args: string[]): Promise<void>;
 }
 

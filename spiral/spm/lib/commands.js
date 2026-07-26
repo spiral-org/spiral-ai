@@ -33,7 +33,7 @@ function getInstalledPlugins() {
   return fs.readdirSync(PLUGINS_DIR).filter(f => {
     const p = path.join(PLUGINS_DIR, f);
     return fs.statSync(p).isDirectory() &&
-      (fs.existsSync(path.join(p, 'index.js')) || fs.existsSync(path.join(p, 'plugin.dsl')));
+      (fs.existsSync(path.join(p, 'index.js')) || fs.existsSync(path.join(p, 'plugin.spi')) || fs.existsSync(path.join(p, 'plugin.dsl')));
   });
 }
 
@@ -177,7 +177,7 @@ async function createPlugin(name, template = 'js') {
   fs.mkdirSync(pluginDir, { recursive: true });
 
   if (template === 'dsl') {
-    fs.writeFileSync(path.join(pluginDir, 'plugin.dsl'), `# ${name}\n\nCOMMAND: ${name}\nDESCRIPTION: ${name} command\nRESPONSE: Hello from ${name}!\nEND\n`);
+    fs.writeFileSync(path.join(pluginDir, 'plugin.dsl'), `# ${name}\n\nCOMMAND ${name} "${name} command"\nRESPONSE Hello from ${name}!\nEND\n`);
     output += c.dim('Created plugin.dsl\n');
   } else {
     const templates = {
@@ -292,13 +292,15 @@ async function testPlugin(name) {
 
   const hasIndex = fs.existsSync(path.join(pluginPath, 'index.js'));
   const hasDSL = fs.existsSync(path.join(pluginPath, 'plugin.dsl'));
+  const hasSPI = fs.existsSync(path.join(pluginPath, 'plugin.spi'));
   const hasConfig = fs.existsSync(path.join(pluginPath, 'config.json'));
 
-  if (!hasIndex && !hasDSL) {
-    output += c.red('❌ Missing index.js or plugin.dsl\n');
+  if (!hasIndex && !hasDSL && !hasSPI) {
+    output += c.red('❌ Missing index.js, plugin.spi, or plugin.dsl\n');
     errors++;
   } else {
-    output += c.green(`✅ Found ${hasDSL ? 'plugin.dsl' : 'index.js'}\n`);
+    const found = hasIndex ? 'index.js' : hasSPI ? 'plugin.spi' : 'plugin.dsl';
+    output += c.green(`✅ Found ${found}\n`);
   }
 
   if (!hasConfig) {
