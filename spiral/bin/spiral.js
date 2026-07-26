@@ -658,7 +658,9 @@ program
 program
   .command('test')
   .description('Test all plugins for errors and conflicts')
-  .action(async () => {
+  .option('-l, --live', 'Run live tests with mock environment')
+  .option('-p, --plugin <name>', 'Test a specific plugin')
+  .action(async (options) => {
     const pluginsDir = path.join(process.cwd(), 'plugins');
 
     if (!fs.existsSync(pluginsDir)) {
@@ -666,53 +668,160 @@ program
       process.exit(1);
     }
 
-    console.log('Testing plugins...\n');
-
     try {
-      const SpiralTester = require('../src/test');
-      const tester = new SpiralTester(pluginsDir);
-      const result = await tester.test();
+      if (options.live) {
+        const LiveTestRunner = require('../src/test/live');
+        const pluginName = options.plugin;
 
-      for (const r of result.results) {
-        const icon = r.status === 'ok' ? '\x1b[32m✓\x1b[0m' :
-                     r.status === 'warning' ? '\x1b[33m⚠\x1b[0m' :
-                     '\x1b[31m✗\x1b[0m';
-
-        const extra = r.commands > 0 ? ` (${r.commands} commands)` : '';
-        console.log(`${icon} ${r.name}${extra}`);
-
-        for (const issue of r.issues) {
-          console.log(`  → ${issue}`);
+        if (pluginName) {
+          const pluginPath = path.join(pluginsDir, pluginName);
+          if (!fs.existsSync(pluginPath)) {
+            console.error(`Plugin "${pluginName}" not found`);
+            process.exit(1);
+          }
+          console.log(`Running live tests for ${pluginName}...\n`);
+          const runner = new LiveTestRunner(pluginPath);
+          const result = await runner.runAllTests();
+          printLiveResult(result);
+        } else {
+          const dirs = fs.readdirSync(pluginsDir).filter(d => {
+            const p = path.join(pluginsDir, d);
+            return fs.statSync(p).isDirectory();
+          });
+          let allPassed = true;
+          for (const dir of dirs) {
+            console.log(`\n${'─'.repeat(40)}`);
+            console.log(`\x1b[1mTesting: ${dir}\x1b[0m\n`);
+            const runner = new LiveTestRunner(path.join(pluginsDir, dir));
+            const result = await runner.runAllTests();
+            printLiveResult(result);
+            if (result.errors > 0) allPassed = false;
+          }
+          console.log('\n' + '─'.repeat(40));
+          if (allPassed) {
+            console.log('\x1b[32mAll live tests passed!\x1b[0m');
+          } else {
+            console.log('\x1b[31mSome live tests failed.\x1b[0m');
+            process.exit(1);
+          }
         }
-      }
-
-      console.log('\n' + '─'.repeat(40));
-
-      const passedColor = result.errors === 0 ? '\x1b[32m' : '\x1b[31m';
-      console.log(`${passedColor}Results: ${result.passed} passed, ${result.warnings} warnings, ${result.errors} errors\x1b[0m`);
-
-      if (result.details.errors.length > 0) {
-        console.log('\n\x1b[31mErrors:\x1b[0m');
-        for (const err of result.details.errors) {
-          console.log(`  ✗ ${err}`);
-        }
-      }
-
-      if (result.details.warnings.length > 0) {
-        console.log('\n\x1b[33mWarnings:\x1b[0m');
-        for (const warn of result.details.warnings) {
-          console.log(`  ⚠ ${warn}`);
-        }
-      }
-
-      if (result.errors > 0) {
-        console.log('\n\x1b[31mFix errors before running the bot.\x1b[0m');
-        process.exit(1);
       } else {
-        console.log('\n\x1b[32mAll tests passed! Run "spiral run" to start.\x1b[0m');
+        const pluginName = options.plugin;
+        if (pluginName) {
+          const pluginPath = path.join(pluginsDir, pluginName);
+          if (!fs.existsSync(pluginPath)) {
+            console.error(`Plugin "${pluginName}" not found`);
+            process.exit(1);
+          }
+          console.log(`Testing ${pluginName}...\n`);
+          const SpiralTester = require('../src/test');
+          const tester = new SpiralTester(pluginsDir);
+          const result = await tester.testPlugin(pluginName, pluginPath);
+          printTestResult(result);
+        } else {
+          console.log('Testing plugins...\n');
+          const SpiralTester = require('../src/test');
+          const tester = new SpiralTester(pluginsDir);
+          const result = await tester.test();
+          for (const r of result.results) {
+            printTestResult(r);
+          }
+          console.log('\n' + '─'.repeat(40));
+          if (result.errors > 0) {
+            console.log(`\x1b[31mResults: ${result.passed} passed, ${result.warnings} warnings, ${result.errors} errors\x1b[0m`);
+            console.log('\x1b[31mFix errors before running the bot.\x1b[0m');
+            process.exit(1);
+          } else {
+            console.log(`\x1b[32mResults: ${result.passed} passed, ${result.warnings} warnings, ${result.errors} errors\x1b[0m`);
+            console.log('\x1b[32mAll tests passed! Run "spiral run" to start.\x1b[0m');
+          }
+        }
       }
     } catch (error) {
       console.error('Test failed:', error.message);
+      process.exit(1);
+    }
+  });
+
+function printTestResult(r) {
+  const icon = r.status === 'ok' ? '\x1b[32m✓\x1b[0m' :
+               r.status === 'warning' ? '\x1b[33m⚠\x1b[0m' :
+               '\x1b[31m✗\x1b[0m';
+  const extra = r.commands > 0 ? ` (${r.commands} commands)` : '';
+  console.log(`${icon} ${r.name}${extra}`);
+  for (const issue of r.issues) {
+    console.log(`  → ${issue}`);
+  }
+}
+
+function printLiveResult(result) {
+  const icon = result.errors === 0 ? '\x1b[32m✓\x1b[0m' : '\x1b[31m✗\x1b[0m';
+  console.log(`${icon} ${result.plugin}: ${result.passed} passed, ${result.warnings} warnings, ${result.errors} errors (${result.duration}ms)`);
+  for (const r of result.results) {
+    const statusIcon = r.status === 'ok' ? '  \x1b[32m✓\x1b[0m' :
+                       r.status === 'warning' ? '  \x1b[33m⚠\x1b[0m' :
+                       '  \x1b[31m✗\x1b[0m';
+    console.log(`${statusIcon} ${r.name} (${r.duration}ms)`);
+    if (r.details) console.log(`    ${r.details}`);
+  }
+  for (const err of result.details.errors) {
+    console.log(`  \x1b[31m✗ ${err}\x1b[0m`);
+  }
+}
+
+program
+  .command('market [action] [args...]')
+  .description('Plugin marketplace')
+  .action(async (action, args) => {
+    const market = require('../src/market/cli');
+    try {
+      let output = '';
+      switch (action) {
+        case 'browse':
+          output = await market.marketBrowse(args[0]);
+          break;
+        case 'search':
+          output = await market.marketSearch(args.join(' '));
+          break;
+        case 'install':
+          output = await market.marketInstall(args[0]);
+          break;
+        case 'info':
+          output = await market.marketInfo(args[0]);
+          break;
+        case 'remove':
+          output = await market.marketRemove(args[0]);
+          break;
+        case 'trending':
+          output = await market.marketTrending();
+          break;
+        case 'new':
+          output = await market.marketRecent();
+          break;
+        case 'categories':
+          output = await market.marketCategories();
+          break;
+        case 'stats':
+          output = await market.marketStats();
+          break;
+        case 'mine':
+          output = await market.marketMine();
+          break;
+        case 'refresh':
+          output = await market.marketRefresh();
+          break;
+        case 'author':
+          output = await market.marketAuthor(args[0]);
+          break;
+        case 'submit':
+          output = await market.marketSubmit();
+          break;
+        default:
+          output = await market.marketHome();
+      }
+      console.log(output);
+    } catch (error) {
+      console.error('Market error:', error.message);
       process.exit(1);
     }
   });

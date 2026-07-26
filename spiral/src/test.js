@@ -80,15 +80,17 @@ class SpiralTester {
     }
 
     const indexPath = path.join(pluginPath, 'index.js');
+    const spiPath = path.join(pluginPath, 'plugin.spi');
     const dslPath = path.join(pluginPath, 'plugin.dsl');
 
     const hasIndex = await this.fileExists(indexPath);
+    const hasSPI = await this.fileExists(spiPath);
     const hasDsl = await this.fileExists(dslPath);
 
-    if (!hasIndex && !hasDsl) {
+    if (!hasIndex && !hasSPI && !hasDsl) {
       result.status = 'error';
-      result.issues.push('No index.js or plugin.dsl found');
-      this.errors.push(`${name}: No index.js or plugin.dsl found`);
+      result.issues.push('No index.js, plugin.spi, or plugin.dsl found');
+      this.errors.push(`${name}: No index.js, plugin.spi, or plugin.dsl found`);
       return result;
     }
 
@@ -99,6 +101,15 @@ class SpiralTester {
       if (jsResult.issues.length > 0) {
         result.issues.push(...jsResult.issues);
         if (jsResult.status === 'error') result.status = 'error';
+      }
+    }
+
+    if (hasSPI) {
+      const spiResult = await this.testSPIPlugin(name, spiPath);
+      result.commands += spiResult.commands;
+      if (spiResult.issues.length > 0) {
+        result.issues.push(...spiResult.issues);
+        if (spiResult.status === 'error') result.status = 'error';
       }
     }
 
@@ -290,6 +301,100 @@ class SpiralTester {
       result.status = 'error';
       result.issues.push(`Failed to read: ${e.message}`);
       this.errors.push(`${name}: Failed to read plugin.dsl - ${e.message}`);
+    }
+
+    return result;
+  }
+
+  async testSPIPlugin(name, spiPath) {
+    const result = { commands: 0, issues: [], status: 'ok' };
+
+    try {
+      const source = await fs.readFile(spiPath, 'utf-8');
+      const lines = source.split('\n');
+
+      let inBlock = false;
+      let blockType = '';
+      let blockDepth = 0;
+      let commandName = '';
+
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i].trim();
+
+        if (line === '' || line.startsWith('#')) continue;
+
+        const firstWord = line.split(/\s/)[0];
+
+        if (firstWord === 'COMMAND' || firstWord === 'SLASH_COMMAND' || firstWord === 'ON_BUTTON' || firstWord === 'ON_SELECT' || firstWord === 'ON_HOOK' || firstWord === 'IF' || firstWord === 'FOR' || firstWord === 'WHILE' || firstWord === 'TRY' || firstWord === 'EMBED' || firstWord === 'SELECT' || firstWord === 'RESPONSE_POOL') {
+          if (firstWord === 'COMMAND' || firstWord === 'SLASH_COMMAND') {
+            const pattern = firstWord === 'SLASH_COMMAND'
+              ? /SLASH_COMMAND\s+(\S+)\s+"([^"]+)"/
+              : /COMMAND\s+(\S+)\s+"([^"]+)"/;
+            const match = line.match(pattern);
+            if (!match) {
+              result.status = 'error';
+              result.issues.push(`Line ${i + 1}: Invalid ${firstWord} syntax. Use: ${firstWord} name "description"`);
+              this.errors.push(`${name}: Line ${i + 1} - Invalid ${firstWord} syntax`);
+            } else {
+              commandName = match[1];
+              result.commands++;
+              if (!this.allCommands.has(commandName)) this.allCommands.set(commandName, []);
+              this.allCommands.get(commandName).push(name);
+            }
+          }
+          inBlock = true;
+          blockType = firstWord;
+          blockDepth++;
+        } else if (firstWord === 'END') {
+          blockDepth--;
+          if (blockDepth <= 0) {
+            inBlock = false;
+            blockType = '';
+            blockDepth = 0;
+          }
+        } else if (firstWord === 'ELSE' || firstWord === 'ELSE IF' || firstWord === 'CATCH') {
+          // These are valid within blocks
+        } else if (!inBlock || blockType !== 'RESPONSE_POOL') {
+          const validKeywords = [
+            'SET', 'REPLY', 'REPLY_EMBED', 'RESPONSE', 'ALIASES', 'COOLDOWN', 'COOLDOWN_MESSAGE',
+            'REQUIRES_ARGS', 'REQUIRES_PERMISSION', 'TITLE', 'DESCRIPTION', 'THUMBNAIL', 'IMAGE',
+            'FOOTER', 'AUTHOR', 'TIMESTAMP', 'FIELD', 'URL', 'BUTTON', 'SELECT', 'OPTION',
+            'DB_SET', 'DB_GET', 'DB_ADD', 'DB_SUB', 'DB_DELETE', 'DB_HAS', 'DB_LIST',
+            'SEND', 'SEND_EMBED', 'PLUGIN_API', 'RUNTIME', 'GET_CONFIG', 'EMIT_HOOK',
+            'HIDDEN', 'BREAK', 'CONTINUE', 'RESPONSE_POOL'
+          ];
+          if (!validKeywords.includes(firstWord) && !firstWord.startsWith('$')) {
+            result.issues.push(`Line ${i + 1}: Unknown SPI keyword: ${firstWord}`);
+            this.warnings.push(`${name}: Line ${i + 1} - Unknown SPI keyword`);
+          }
+        }
+      }
+
+      if (inBlock) {
+        result.status = 'error';
+        result.issues.push(`Unclosed ${blockType} block (missing END)`);
+        this.errors.push(`${name}: Unclosed ${blockType} block`);
+      }
+
+      try {
+        const { SpiCompiler } = require('./spi/compiler');
+        const manifest = { name };
+        const compiled = new SpiCompiler().compile(source, manifest);
+        if (!compiled || !compiled.commands) {
+          result.status = 'error';
+          result.issues.push('Compiler returned invalid module');
+          this.errors.push(`${name}: Compiler returned invalid module`);
+        }
+      } catch (e) {
+        result.status = 'error';
+        result.issues.push(`Compilation failed: ${e.message}`);
+        this.errors.push(`${name}: Compilation failed - ${e.message}`);
+      }
+
+    } catch (e) {
+      result.status = 'error';
+      result.issues.push(`Failed to read: ${e.message}`);
+      this.errors.push(`${name}: Failed to read plugin.spi - ${e.message}`);
     }
 
     return result;

@@ -1,4 +1,4 @@
-# SPIRALCORD v100.0.0 — THE COMPLETE PLAN
+# SPIRALCORD v1.0.0 — THE COMPLETE PLAN
 
 > **Author:** Isam Ahmed
 > **Date:** July 26, 2026
@@ -27,7 +27,7 @@
 
 A lightweight Discord bot runtime with plugin-only architecture. Two npm packages: `spiralcord` (minimal) and `spiralcord-full` (voice, music, AI, database, canvas).
 
-## What v100.0.0 Adds
+## What v1.0.0 Adds
 
 | Feature | What It Does |
 |---------|-------------|
@@ -40,7 +40,7 @@ A lightweight Discord bot runtime with plugin-only architecture. Two npm package
 
 ## Version Naming
 
-The npm package version will be `100.0.0` to signal this is the massive, everything-at-once release. The internal framework version in `package.json` will reflect this.
+The npm package version will be `1.0.0` to signal this is the massive, everything-at-once release. The internal framework version in `package.json` will reflect this.
 
 ---
 
@@ -1812,7 +1812,7 @@ spiral market --web                    # Open web marketplace
 
 ```
 ╔══════════════════════════════════════════════════════════╗
-║           SPIRALCORD MARKETPLACE  v100.0.0               ║
+║           SPIRALCORD MARKETPLACE  v1.0.0               ║
 ╠══════════════════════════════════════════════════════════╣
 ║                                                          ║
 ║  Featured Plugins:                                       ║
@@ -1952,7 +1952,7 @@ Validating plugin...
   ✓ plugin.json found
   ✓ name matches: my_awesome_plugin
   ✓ version found: 1.0.0
-  ✓ Compatible with Spiralcord v100.0.0
+  ✓ Compatible with Spiralcord v1.0.0
   ✓ No security issues detected
   ⚠  Missing README.md (recommended)
   ⚠  Missing icon (256x256 PNG recommended)
@@ -2018,7 +2018,7 @@ labels: 'plugin-submission'
 - [ ] plugin.json has name, version, description, author
 - [ ] Tested with `spiral test` — no errors
 - [ ] README.md with usage instructions
-- [ ] Compatible with Spiralcord v100.0.0
+- [ ] Compatible with Spiralcord v1.0.0
 - [ ] No hardcoded secrets or tokens
 ```
 
@@ -2093,7 +2093,7 @@ GitHub Issues as data store. Nightly GitHub Actions workflow aggregates into `st
 $ spiral market compat
 
 Your environment:
-  Spiralcord:  v100.0.0
+  Spiralcord:  v1.0.0
   Node.js:     v20.5.0
   Platform:    linux
   discord.js:  v14.16.3
@@ -2251,7 +2251,7 @@ END
 
 ```
 You are a Spiralcord plugin generator. You generate complete, working Discord bot plugins
-for the Spiralcord runtime (v100.0.0).
+for the Spiralcord runtime (v1.0.0).
 
 ## Spiralcord Plugin API
 
@@ -3156,7 +3156,7 @@ custom-bot, lightweight, dsl, community
 
 ## Requirements
 
-- Spiralcord v100.0.0 or higher
+- Spiralcord v1.0.0 or higher
 - Node.js v16.0.0 or higher
 
 ## Installation
@@ -3206,7 +3206,7 @@ spiral market install spiral_<name>
 
 ### Launch Day
 
-1. Publish v100.0.0 to npm
+1. Publish v1.0.0 to npm
 2. Update top.gg listing
 3. Post in relevant Discord servers (bot development communities)
 4. Share on Reddit r/discordjs, r/discordbots
@@ -3266,14 +3266,16 @@ spiral market install spiral_<name>
 - REPL integration
 - Post-generation validation
 
-## Phase 5: Plugin Testing
+## Phase 5: Plugin Testing — COMPLETE
 
-- `spiral test <plugin> --live` — mock Discord environment
-- Mock objects: Client, Guild, Member, User, Channel, Message, Interaction, Permissions
-- Event simulator
-- Test definition format: `tests.json`
-- Auto-discovery
-- Performance metrics
+- `spiral test` — static analysis for all plugins (JS, SPI, DSL)
+- `spiral test -p <name>` — test single plugin
+- `spiral test --live` — live tests with mock Discord environment
+- `spiral test --live -p <name>` — live test single plugin
+- Mock objects: Client, Guild, Member, User, Channel, Message, Interaction
+- Auto-discovery: tests all commands + hooks if no tests.json
+- `tests.json` support for plugin-defined test cases
+- Performance metrics (duration per test)
 
 ## Phase 6: Dependency Graph
 
@@ -3300,6 +3302,14 @@ spiral market install spiral_<name>
 | `spiral/src/spi/compiler.js` | SpiralScript compiler |
 | `spiral/src/spi/keywords.js` | Keyword definitions |
 | `spiral/src/spi/expressions.js` | Expression parser |
+| `spiral/src/test/live.js` | Live test runner with mock environment |
+| `spiral/src/test/mock/client.js` | Mock Discord Client |
+| `spiral/src/test/mock/guild.js` | Mock Discord Guild |
+| `spiral/src/test/mock/channel.js` | Mock Discord Channel |
+| `spiral/src/test/mock/user.js` | Mock Discord User |
+| `spiral/src/test/mock/member.js` | Mock Discord Member |
+| `spiral/src/test/mock/message.js` | Mock Discord Message |
+| `spiral/src/test/mock/interaction.js` | Mock Discord Interaction |
 | `spiral/src/market/cli.js` | Market CLI commands |
 | `spiral/src/market/registry.js` | Registry fetch/parse/cache |
 | `spiral/src/market/search.js` | Search and filter |
@@ -3423,8 +3433,8 @@ END
 
 ---
 
-**END OF SPIRAL100.0.0.md**
+**END OF SPIRAL1.md**
 
-> This document is the complete blueprint for Spiralcord v100.0.0.
+> This document is the complete blueprint for Spiralcord v1.0.0.
 > Every feature, every bug, every design decision is here.
 > Now we build.
