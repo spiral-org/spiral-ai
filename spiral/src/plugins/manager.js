@@ -249,7 +249,7 @@ class SpiralPluginManager extends EventEmitter {
     for (const [name, registrations] of this.commands) {
       const cmd = registrations[0];
       if (cmd && cmd.slash) {
-        result.push({ name, description: cmd.description });
+        result.push({ name, description: cmd.description, plugin: cmd.plugin });
       }
     }
     return result;

@@ -2,6 +2,12 @@
   "name": "spiral-workspace",
   "private": true,
   "pnpm": {
-    "packages": ["spiral", "spiralbot"]
+    "packages": [
+      "spiral",
+      "spiralbot"
+    ]
+  },
+  "dependencies": {
+    "javascript-obfuscator": "^5.5.0"
   }
 }

@@ -797,8 +797,7 @@ program
   .action(async () => {
     const { onboard } = require('../src/onboard');
     const configPath = path.join(process.cwd(), 'spiral.json');
-    const pluginsDir = path.join(process.cwd(), 'plugins');
-    await onboard(configPath, pluginsDir);
+    await onboard(configPath);
   });
 
 program

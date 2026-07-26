@@ -33,47 +33,6 @@ async function saveSpiralConfig(configPath, config) {
   await fs.writeFile(configPath, JSON.stringify(config, null, 2) + '\n', 'utf-8');
 }
 
-async function scanPluginConfigs(pluginsDir) {
-  const fields = [];
-
-  let plugins;
-  try {
-    plugins = await fs.readdir(pluginsDir);
-  } catch {
-    return fields;
-  }
-
-  for (const plugin of plugins) {
-    const schemaPath = path.join(pluginsDir, plugin, 'config.schema.json');
-    try {
-      const data = await fs.readFile(schemaPath, 'utf-8');
-      const schema = JSON.parse(data);
-      if (!schema.properties) continue;
-
-      const pluginFields = [];
-      for (const [key, prop] of Object.entries(schema.properties)) {
-        pluginFields.push({
-          plugin,
-          key,
-          type: prop.type === 'boolean' ? 'confirm' :
-                prop.type === 'number' ? 'number' :
-                prop.enum ? 'select' :
-                'text',
-          description: prop.description || key,
-          default: prop.default,
-          enum: prop.enum
-        });
-      }
-
-      if (pluginFields.length > 0) {
-        fields.push({ plugin, fields: pluginFields });
-      }
-    } catch {}
-  }
-
-  return fields;
-}
-
 function hasTokenIssue(config) {
   if (!config) return true;
   if (!config.token || config.token === '') return true;
@@ -87,6 +46,5 @@ module.exports = {
   ALL_INTENTS,
   loadSpiralConfig,
   saveSpiralConfig,
-  scanPluginConfigs,
   hasTokenIssue
 };

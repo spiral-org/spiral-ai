@@ -7,14 +7,14 @@ const {
 const {
   SPIRAL_FIELDS, ALL_INTENTS,
   loadSpiralConfig, saveSpiralConfig,
-  scanPluginConfigs, hasTokenIssue
+  hasTokenIssue
 } = require('./config-scanner');
 
-async function onboard(configPath, pluginsDir) {
+async function onboard(configPath) {
   const existing = await loadSpiralConfig(configPath);
 
   if (!existing) {
-    await fullWizard(configPath, pluginsDir, null);
+    await fullWizard(configPath, null);
     return;
   }
 
@@ -32,16 +32,16 @@ async function onboard(configPath, pluginsDir) {
 
   switch (action) {
     case '1':
-      await fullWizard(configPath, pluginsDir, null);
+        await fullWizard(configPath, null);
       break;
     case '2':
-      await modifyWizard(configPath, pluginsDir, existing);
+      await modifyWizard(configPath, existing);
       break;
     case '3':
       const yes = await confirm({ message: 'Wipe current config and start fresh?' });
       checkCancel(yes);
       if (yes) {
-        await fullWizard(configPath, pluginsDir, null);
+    await fullWizard(configPath, null);
       } else {
         log.info('Keeping current config.');
       }
@@ -51,7 +51,7 @@ async function onboard(configPath, pluginsDir) {
   outro('Done!');
 }
 
-async function fullWizard(configPath, pluginsDir, existing) {
+async function fullWizard(configPath, existing) {
   intro('Spiralcord Setup');
 
   const config = existing || {};
@@ -116,70 +116,8 @@ async function fullWizard(configPath, pluginsDir, existing) {
   checkCancel(perGuildSlash);
   config.perGuildSlash = perGuildSlash;
 
-  // Step 7: Plugin Config
-  if (pluginsDir) {
-    await pluginConfigWizard(pluginsDir, config);
-  }
-
-  // Step 8: Review
+  // Step 7: Review
   await reviewAndSave(configPath, config);
-}
-
-async function pluginConfigWizard(pluginsDir, config) {
-  const pluginConfigs = await scanPluginConfigs(pluginsDir);
-
-  if (pluginConfigs.length === 0) {
-    log.info('No plugin configurations found.');
-    return;
-  }
-
-  note('Configure plugin settings below. Press Esc to skip a field.', 'Plugin Configuration');
-
-  for (const { plugin, fields } of pluginConfigs) {
-    log.step(plugin);
-
-    for (const field of fields) {
-      const fieldKey = `${plugin}.${field.key}`;
-      const currentVal = config[fieldKey] !== undefined ? config[fieldKey] : field.default;
-
-      if (field.type === 'confirm') {
-        const val = await confirm({
-          message: `${field.key}: ${field.description}`,
-          initialValue: currentVal !== undefined ? currentVal : field.default
-        });
-        if (val !== undefined && val !== null) {
-          config[fieldKey] = val;
-        }
-      } else if (field.type === 'select' && field.enum) {
-        const val = await select({
-          message: `${field.key}: ${field.description}`,
-          options: field.enum.map(e => ({ value: e, label: e })),
-          initialValue: currentVal || field.default
-        });
-        if (val !== undefined) {
-          config[fieldKey] = val;
-        }
-      } else if (field.type === 'number') {
-        const val = await text({
-          message: `${field.key}: ${field.description} (${field.default !== undefined ? field.default : 'none'})`,
-          initialValue: currentVal !== undefined ? String(currentVal) : '',
-          placeholder: String(field.default || '')
-        });
-        if (val !== undefined && val !== '') {
-          config[fieldKey] = Number(val);
-        }
-      } else {
-        const val = await text({
-          message: `${field.key}: ${field.description} (${field.default !== undefined ? field.default : 'none'})`,
-          initialValue: currentVal !== undefined ? String(currentVal) : '',
-          placeholder: String(field.default || '')
-        });
-        if (val !== undefined && val !== '') {
-          config[fieldKey] = val;
-        }
-      }
-    }
-  }
 }
 
 async function reviewAndSave(configPath, config) {
@@ -199,25 +137,10 @@ async function reviewAndSave(configPath, config) {
   }
 }
 
-async function modifyWizard(configPath, pluginsDir, config) {
+async function modifyWizard(configPath, config) {
   intro('Modify Configuration');
 
   const allFields = [...SPIRAL_FIELDS];
-
-  if (pluginsDir) {
-    const pluginConfigs = await scanPluginConfigs(pluginsDir);
-    for (const { plugin, fields } of pluginConfigs) {
-      for (const field of fields) {
-        allFields.push({
-          key: `${plugin}.${field.key}`,
-          type: field.type,
-          description: `[${plugin}] ${field.description}`,
-          default: field.default,
-          enum: field.enum
-        });
-      }
-    }
-  }
 
   const fieldOptions = allFields.map((f, i) => ({
     value: String(i + 1),

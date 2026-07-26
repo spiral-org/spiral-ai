@@ -17,6 +17,7 @@ export interface SpiralPluginManifest {
   dependencies?: Record<string, string>;
   collision_policy?: 'error' | 'first-wins' | 'last-wins';
   builtin?: boolean;
+  perGuildSlash?: boolean;
 }
 
 export interface SpiralPluginConfig {
@@ -105,7 +106,7 @@ export interface SpiralPluginManager {
   getCommand(name: string): any;
   getAllCommands(): Map<string, any>;
   getReplCommands(): Record<string, PluginReplCommand & { plugin: string }>;
-  getSlashCommands(): Array<{ name: string; description: string }>;
+  getSlashCommands(): Array<{ name: string; description: string; plugin: string }>;
   executeCommand(name: string, message: any, args: string[]): Promise<void>;
 }
 
