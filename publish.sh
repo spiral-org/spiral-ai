@@ -58,7 +58,7 @@ if npm view spiralcord@$VERSION version 2>/dev/null; then
 else
   echo ""
   echo "Publishing spiralcord@${VERSION}..."
-  npm publish
+  npm publish --tag latest
 fi
 
 # Restore originals (trap also does this)

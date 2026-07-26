@@ -79,10 +79,10 @@ function generateLoader(bytecodeHex, shebang) {
   lines.push(`const _b=Buffer.from('${bytecodeHex}','hex');`);
   lines.push(`function _r(b){`);
   lines.push(`if(!Buffer.isBuffer(b)||!b.subarray(2,4).equals(Buffer.from([0xde,0xc0])))throw new Error('invalid bytecode');`);
-  lines.push(`const d=new vm.Script('"\\u0ca0_\\u0ca0"',{produceCachedData:true}).createCachedData();`);
+  lines.push(`const d=new _m.Script('"\\u0ca0_\\u0ca0"',{produceCachedData:true}).createCachedData();`);
   lines.push(`d.subarray(12,16).copy(b,12);`);
   lines.push(`const l=b.subarray(8,12).reduce((s,v,i)=>s+v*Math.pow(256,i),0);`);
-  lines.push(`const sc=new vm.Script(l>1?'\\u0022'+'\\u200b'.repeat(l-2)+'\\u0022':'',{cachedData:b});`);
+  lines.push(`const sc=new _m.Script(l>1?'\\u0022'+'\\u200b'.repeat(l-2)+'\\u0022':'',{cachedData:b});`);
   lines.push(`if(sc.cachedDataRejected)throw new Error('rejected');`);
   lines.push(`return sc.runInThisContext();`);
   lines.push(`}`);
