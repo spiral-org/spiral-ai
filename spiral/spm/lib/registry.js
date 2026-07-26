@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const https = require('https');
 
-const DEFAULT_REGISTRY_URL = 'https://raw.githubusercontent.com/isam-ahmed0/spiralcord-registry/main/registry.txt';
+const DEFAULT_REGISTRY_URL = 'https://raw.githubusercontent.com/isam-ahmed0/spiral-plugins/refs/heads/main/registry.txt';
 const CACHE_DIR = path.join(process.env.HOME || process.env.USERPROFILE || '', '.spiralcord');
 const CACHE_FILE = path.join(CACHE_DIR, 'registry-cache.txt');
 const CACHE_TTL = 3600000;
