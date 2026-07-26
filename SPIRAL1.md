@@ -3277,10 +3277,15 @@ spiral market install spiral_<name>
 - `tests.json` support for plugin-defined test cases
 - Performance metrics (duration per test)
 
-## Phase 6: Dependency Graph
+## Phase 6: Dependency Graph — COMPLETE
 
 - `spiral graph` — terminal DAG visualization
-- `spiral graph --web` — interactive web visualization
+- `spiral graph --format json` — JSON output
+- `spiral graph --format dot` — Graphviz DOT output
+- `spiral graph -p <name>` — single plugin view
+- Circular dependency detection
+- Topological sort for load order
+- Statistics: total plugins, dependencies, max depth, orphans
 
 ## Files Modified
 
@@ -3288,9 +3293,9 @@ spiral market install spiral_<name>
 |------|---------|
 | `spiral/src/plugins/manager.js` | Fix DSL bugs, add SPI compiler integration |
 | `spiral/src/runtime.js` | Add cooldown tracking, event recording |
-| `spiral/bin/spiral.js` | Add `market`, `generate`, `graph` commands |
+| `spiral/bin/spiral.js` | Add `market`, `generate`, `graph` commands; test --live/-p flags |
 | `spiral/src/web/server.js` | Add marketplace API routes |
-| `spiral/src/test.js` | Extend with live testing |
+| `spiral/src/test.js` | Add .spi support, single-plugin test |
 | `spiral/spm/lib/commands.js` | Fix DSL template, add market commands |
 | `spiral/spm/lib/registry.js` | Enhanced registry JSON parsing |
 | `spiral/src/types/index.d.ts` | Add SpiralScript types, marketplace types |
@@ -3310,7 +3315,12 @@ spiral market install spiral_<name>
 | `spiral/src/test/mock/member.js` | Mock Discord Member |
 | `spiral/src/test/mock/message.js` | Mock Discord Message |
 | `spiral/src/test/mock/interaction.js` | Mock Discord Interaction |
+| `spiral/src/market/registry.js` | Enhanced registry with JSON + txt support |
 | `spiral/src/market/cli.js` | Market CLI commands |
+| `spiral/src/market/display.js` | Terminal rendering for marketplace |
+| `spiral/src/market/search.js` | Search, install, remove, browse |
+| `spiral/src/generate/index.js` | AI plugin generator (template-based) |
+| `spiral/src/graph/index.js` | Dependency graph visualization |
 | `spiral/src/market/registry.js` | Registry fetch/parse/cache |
 | `spiral/src/market/search.js` | Search and filter |
 | `spiral/src/market/display.js` | Terminal rendering |

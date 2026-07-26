@@ -842,6 +842,75 @@ program
   });
 
 program
+  .command('generate <description...>')
+  .description('Generate a plugin from a description')
+  .option('-t, --type <type>', 'Plugin type: js or spi', 'js')
+  .option('-n, --name <name>', 'Plugin name')
+  .option('-o, --output <dir>', 'Output directory')
+  .option('-d, --dry-run', 'Show generated files without writing')
+  .action(async (descParts, options) => {
+    const description = descParts.join(' ');
+    if (!description) {
+      console.error('Error: Please provide a description');
+      process.exit(1);
+    }
+
+    try {
+      const generator = require('../src/generate');
+      const result = generator.generatePlugin({
+        description,
+        type: options.type,
+        name: options.name,
+        output: options.output
+      });
+
+      if (options.dryRun) {
+        console.log(generator.dryRun(result));
+      } else {
+        const dir = generator.writePlugin(result);
+        console.log('\n\x1b[32m✓ Plugin generated!\x1b[0m');
+        console.log('  Name: ' + result.pluginName);
+        console.log('  Category: ' + result.category);
+        console.log('  Directory: ' + dir);
+        console.log('\n  Next steps:');
+        console.log('    1. Edit the generated files as needed');
+        console.log('    2. Run "spiral test" to validate');
+        console.log('    3. Run "spiral run" to start the bot\n');
+      }
+    } catch (error) {
+      console.error('Generation failed:', error.message);
+      process.exit(1);
+    }
+  });
+
+program
+  .command('graph')
+  .description('Show plugin dependency graph')
+  .option('-f, --format <format>', 'Output format: terminal, json, dot', 'terminal')
+  .option('-p, --plugin <name>', 'Show only this plugin')
+  .option('--web', 'Open web visualization')
+  .action(async (options) => {
+    const pluginsDir = path.join(process.cwd(), 'plugins');
+
+    if (!fs.existsSync(pluginsDir)) {
+      console.error('Error: No plugins directory found.');
+      process.exit(1);
+    }
+
+    try {
+      const graphMod = require('../src/graph');
+      const output = graphMod.graph(pluginsDir, {
+        format: options.format,
+        plugin: options.plugin
+      });
+      console.log(output);
+    } catch (error) {
+      console.error('Graph error:', error.message);
+      process.exit(1);
+    }
+  });
+
+program
   .command('doctor')
   .description('Check bot health and configuration')
   .action(async () => {
