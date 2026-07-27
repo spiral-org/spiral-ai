@@ -36,6 +36,7 @@ class LiveTestRunner {
 
   createMockRuntime() {
     const { client, guild, channel } = this.mockEnv;
+    const startTime = Date.now();
     return {
       client,
       config: { token: 'test-token', prefix: '!', name: 'TestBot', clientId: '123456789012345678', perGuildSlash: false },
@@ -51,8 +52,7 @@ class LiveTestRunner {
       },
       getPluginConfig: () => ({}),
       getPluginAPI: () => null,
-      getUptime: () => Date.now() - this._startTime,
-      _startTime: Date.now(),
+      getUptime: () => Date.now() - startTime,
       _cooldowns: new Map()
     };
   }

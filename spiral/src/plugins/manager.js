@@ -235,6 +235,7 @@ class SpiralPluginManager extends EventEmitter {
       description: cmd.description || '',
       usage: cmd.usage || '',
       slash: cmd.slash || false,
+      options: cmd.options || [],
       priority: cmd.priority || 0
     });
 
@@ -325,15 +326,23 @@ class SpiralPluginManager extends EventEmitter {
   async emitHookSerial(eventName, payload) {
     const listeners = this.listeners(eventName);
     for (const listener of listeners) {
-      await listener(payload);
+      try {
+        await listener(payload);
+      } catch (error) {
+        console.error(`[manager] Hook error ${eventName}:`, error.message);
+      }
     }
   }
 
   async emitHookWithResult(eventName, payload) {
     const listeners = this.listeners(eventName);
     for (const listener of listeners) {
-      const result = await listener(payload);
-      if (result === true) return true;
+      try {
+        const result = await listener(payload);
+        if (result === true) return true;
+      } catch (error) {
+        console.error(`[manager] Hook error ${eventName}:`, error.message);
+      }
     }
     return false;
   }
@@ -432,10 +441,6 @@ class SpiralPluginManager extends EventEmitter {
 
     const init = async (config, runtime) => {};
 
-    if (slashCommands.length > 0) {
-      init._slashCommands = slashCommands;
-    }
-
     return { commands, init };
   }
 
@@ -458,7 +463,7 @@ class SpiralPluginManager extends EventEmitter {
         block.cooldown = isNaN(val) ? 0 : val * 1000;
       }
       else if (line.startsWith('REQUIRES_ARGS ')) block.requiresArgs = line.slice(14).replace(/^["']|["']$/g, '');
-      else if (line.startsWith('REQUIRES_PERMISSION ')) block.requiresPermission = line.slice(20);
+      else if (line.startsWith('REQUIRES_PERMISSION ')) block.requiresPermission = line.slice(20).replace(/^["']|["']$/g, '');
       else if (line.startsWith('RESPONSE ')) block.response = line.slice(9).replace(/^["']|["']$/g, '');
       else if (line.startsWith('RESPONSE_POOL')) block.responsePool = [];
       else if (line.startsWith('EMBED ')) {
@@ -564,8 +569,8 @@ class SpiralPluginManager extends EventEmitter {
       for (const dbOp of blockRef.dbOps) {
         if (dbOp.op === 'set') {
           const val = manager._resolveDSLVars(dbOp.value, ctxMap);
-          const num = parseFloat(val);
-          runtime.db.set(resolveDBKey(dbOp.key), isNaN(num) ? val : num);
+          const num = /^-?\d+(\.\d+)?$/.test(val) ? Number(val) : val;
+          runtime.db.set(resolveDBKey(dbOp.key), num);
         } else if (dbOp.op === 'get') {
           const val = runtime.db.get(resolveDBKey(dbOp.key));
           ctxMap.set('db_value', val !== null ? String(val) : '0');

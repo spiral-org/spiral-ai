@@ -311,6 +311,7 @@ program
             action: function () {
               this.clearBufferedCommand();
               (async () => {
+                if (!spmCmds) { console.log('spm not available'); r.displayPrompt(); return; }
                 const result = await spmCmds.listPlugins();
                 if (result.message) process.stdout.write(result.message);
                 r.displayPrompt();
@@ -323,6 +324,7 @@ program
             action: function (source) {
               this.clearBufferedCommand();
               (async () => {
+                if (!spmCmds) { console.log('spm not available'); r.displayPrompt(); return; }
                 if (!source.trim()) {
                   console.log('Usage: spm.install <user/repo>');
                 } else {
@@ -339,6 +341,7 @@ program
             action: function (input) {
               this.clearBufferedCommand();
               (async () => {
+                if (!spmCmds) { console.log('spm not available'); r.displayPrompt(); return; }
                 const parts = input.trim().split(/\s+/);
                 const name = parts[0];
                 const template = parts[1] || 'js';
@@ -358,6 +361,7 @@ program
             action: function (name) {
               this.clearBufferedCommand();
               (async () => {
+                if (!spmCmds) { console.log('spm not available'); r.displayPrompt(); return; }
                 if (!name.trim()) {
                   console.log('Usage: spm.enable <name>');
                 } else {
@@ -374,6 +378,7 @@ program
             action: function (name) {
               this.clearBufferedCommand();
               (async () => {
+                if (!spmCmds) { console.log('spm not available'); r.displayPrompt(); return; }
                 if (!name.trim()) {
                   console.log('Usage: spm.disable <name>');
                 } else {
@@ -390,6 +395,7 @@ program
             action: function (name) {
               this.clearBufferedCommand();
               (async () => {
+                if (!spmCmds) { console.log('spm not available'); r.displayPrompt(); return; }
                 if (!name.trim()) {
                   console.log('Usage: spm.remove <name>');
                 } else {
@@ -406,6 +412,7 @@ program
             action: function (name) {
               this.clearBufferedCommand();
               (async () => {
+                if (!spmCmds) { console.log('spm not available'); r.displayPrompt(); return; }
                 if (!name.trim()) {
                   console.log('Usage: spm.test <name>');
                 } else {
@@ -422,6 +429,7 @@ program
             action: function (name) {
               this.clearBufferedCommand();
               (async () => {
+                if (!spmCmds) { console.log('spm not available'); r.displayPrompt(); return; }
                 if (!name.trim()) {
                   console.log('Usage: spm.info <name>');
                 } else {
@@ -438,6 +446,7 @@ program
             action: function () {
               this.clearBufferedCommand();
               (async () => {
+                if (!spmCmds) { console.log('spm not available'); r.displayPrompt(); return; }
                 const result = await spmCmds.updatePlugins();
                 if (result.message) process.stdout.write(result.message);
                 r.displayPrompt();
@@ -521,7 +530,7 @@ program
         });
 
         watcher.on('change', (filePath) => {
-          if (filePath.endsWith('.js') || filePath.endsWith('.dsl') || filePath.endsWith('.json')) {
+          if (filePath.endsWith('.js') || filePath.endsWith('.dsl') || filePath.endsWith('.json') || filePath.endsWith('.spi')) {
             console.log(`[dev] Changed: ${path.relative(process.cwd(), filePath)}`);
             restart().catch(() => {});
           }
@@ -609,7 +618,7 @@ program
     });
 
     watcher.on('change', (filePath) => {
-      if (filePath.endsWith('.js') || filePath.endsWith('.dsl') || filePath.endsWith('.json')) {
+      if (filePath.endsWith('.js') || filePath.endsWith('.dsl') || filePath.endsWith('.json') || filePath.endsWith('.spi')) {
         console.log(`[dev] Changed: ${path.relative(process.cwd(), filePath)}`);
         restart().catch(() => {});
       }

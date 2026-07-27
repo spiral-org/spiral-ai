@@ -56,12 +56,17 @@ function getPluginInfo(pluginDir) {
     info.author = pkg.author || 'Unknown';
   }
 
+  const pluginJson = readJson(path.join(pluginDir, 'plugin.json'));
   const config = readJson(path.join(pluginDir, 'config.json'));
-  if (config) {
-    info.enabled = config.enabled !== false;
-    info.commands = config.commands || [];
-    info.hooks = config.hooks || [];
-    info.permissions = config.permissions || [];
+  const manifest = pluginJson || config;
+  if (manifest) {
+    if (manifest.version && !info.version) info.version = manifest.version;
+    if (manifest.description && !info.description) info.description = manifest.description;
+    if (manifest.author && !info.author) info.author = manifest.author;
+    info.enabled = manifest.enabled !== false;
+    info.commands = manifest.commands || [];
+    info.hooks = manifest.hooks || [];
+    info.permissions = manifest.permissions || [];
   } else {
     info.enabled = true;
   }
@@ -143,9 +148,6 @@ async function installPlugin(source) {
 
   try {
     execFileSync('git', ['clone', url, path.join(PLUGINS_DIR, name), '--depth', '1'], { stdio: 'pipe' });
-
-    const gitDir = path.join(PLUGINS_DIR, name, '.git');
-    if (fs.existsSync(gitDir)) fs.rmSync(gitDir, { recursive: true, force: true });
 
     const pkgPath = path.join(PLUGINS_DIR, name, 'package.json');
     if (fs.existsSync(pkgPath)) {
@@ -233,14 +235,17 @@ module.exports = {
     output += c.dim('Created index.js\n');
   }
 
-  fs.writeFileSync(path.join(pluginDir, 'config.json'), JSON.stringify({
+  fs.writeFileSync(path.join(pluginDir, 'plugin.json'), JSON.stringify({
+    name: name,
+    version: '1.0.0',
+    description: `${name} plugin`,
     enabled: true,
     priority: 50,
     commands: [`/${name}`],
     hooks: [],
     permissions: []
   }, null, 2));
-  output += c.dim('Created config.json\n');
+  output += c.dim('Created plugin.json\n');
   output += c.green(`\nPlugin "${name}" created in ${pluginDir}\n`);
   return result(true, output);
 }
@@ -251,10 +256,12 @@ async function enablePlugin(name) {
     return result(false, c.red(`\nPlugin "${name}" not found\n`));
   }
 
+  const manifestPath = path.join(pluginPath, 'plugin.json');
   const configPath = path.join(pluginPath, 'config.json');
-  const config = readJson(configPath) || {};
-  config.enabled = true;
-  fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
+  const manifest = readJson(manifestPath) || readJson(configPath) || {};
+  manifest.enabled = true;
+  const targetPath = fs.existsSync(manifestPath) ? manifestPath : configPath;
+  fs.writeFileSync(targetPath, JSON.stringify(manifest, null, 2));
   return result(true, c.green(`\nPlugin "${name}" enabled\n`));
 }
 
@@ -264,10 +271,12 @@ async function disablePlugin(name) {
     return result(false, c.red(`\nPlugin "${name}" not found\n`));
   }
 
+  const manifestPath = path.join(pluginPath, 'plugin.json');
   const configPath = path.join(pluginPath, 'config.json');
-  const config = readJson(configPath) || {};
-  config.enabled = false;
-  fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
+  const manifest = readJson(manifestPath) || readJson(configPath) || {};
+  manifest.enabled = false;
+  const targetPath = fs.existsSync(manifestPath) ? manifestPath : configPath;
+  fs.writeFileSync(targetPath, JSON.stringify(manifest, null, 2));
   return result(true, c.green(`\nPlugin "${name}" disabled\n`));
 }
 
@@ -293,7 +302,7 @@ async function testPlugin(name) {
   const hasIndex = fs.existsSync(path.join(pluginPath, 'index.js'));
   const hasDSL = fs.existsSync(path.join(pluginPath, 'plugin.dsl'));
   const hasSPI = fs.existsSync(path.join(pluginPath, 'plugin.spi'));
-  const hasConfig = fs.existsSync(path.join(pluginPath, 'config.json'));
+  const hasConfig = fs.existsSync(path.join(pluginPath, 'config.json')) || fs.existsSync(path.join(pluginPath, 'plugin.json'));
 
   if (!hasIndex && !hasDSL && !hasSPI) {
     output += c.red('❌ Missing index.js, plugin.spi, or plugin.dsl\n');
@@ -304,10 +313,10 @@ async function testPlugin(name) {
   }
 
   if (!hasConfig) {
-    output += c.red('❌ Missing config.json\n');
+    output += c.red('❌ Missing plugin.json\n');
     errors++;
   } else {
-    output += c.green('✅ Found config.json\n');
+    output += c.green('✅ Found plugin.json\n');
   }
 
   if (fs.existsSync(path.join(pluginPath, 'package.json'))) {

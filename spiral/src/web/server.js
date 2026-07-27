@@ -9,6 +9,7 @@ class SpiralWeb {
     this.app = express();
     this.server = http.createServer(this.app);
     this.port = process.env.PORT || 3000;
+    this.apiKey = process.env.SPIRAL_WEB_KEY || null;
 
     this.app.use(express.json({ limit: '1mb' }));
 
@@ -18,6 +19,16 @@ class SpiralWeb {
       res.setHeader('X-XSS-Protection', '1; mode=block');
       next();
     });
+
+    if (this.apiKey) {
+      this.app.use('/api', (req, res, next) => {
+        const key = req.headers['x-api-key'] || req.query.key;
+        if (key !== this.apiKey) {
+          return res.status(401).json({ success: false, error: 'Unauthorized' });
+        }
+        next();
+      });
+    }
 
     this.app.use(express.static(path.join(__dirname, 'public')));
 

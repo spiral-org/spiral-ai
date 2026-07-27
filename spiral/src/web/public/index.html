@@ -93,9 +93,9 @@
                     </div>
 
                     <div class="tabs">
-                        <div class="tab active" onclick="showTab('commands')">Commands</div>
-                        <div class="tab" onclick="showTab('config')">Configuration</div>
-                        <div class="tab" onclick="showTab('info')">Info</div>
+                        <div class="tab active" onclick="showTab('commands', event)">Commands</div>
+                        <div class="tab" onclick="showTab('config', event)">Configuration</div>
+                        <div class="tab" onclick="showTab('info', event)">Info</div>
                     </div>
 
                     <div id="commandsTab">
@@ -119,6 +119,11 @@
     </div>
 
     <script>
+        function escapeHtml(str) {
+            if (!str) return '';
+            return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+        }
+
         let plugins = [];
         let selectedPlugin = null;
         let pluginConfig = {};
@@ -154,14 +159,14 @@
                 const isEnabled = !config.enabledPlugins || config.enabledPlugins.includes(p.name);
                 const card = document.createElement('div');
                 card.className = 'plugin-card';
-                card.onclick = () => selectPlugin(p);
+                card.onclick = (e) => selectPlugin(p, e);
                 card.innerHTML = `
-                    <div class="name">${p.name}</div>
-                    <div class="desc">${p.description}</div>
+                    <div class="name">${escapeHtml(p.name)}</div>
+                    <div class="desc">${escapeHtml(p.description)}</div>
                     <div class="meta">
                         <span class="badge badge-${p.builtin ? 'builtin' : 'user'}">${p.builtin ? 'builtin' : 'user'}</span>
                         <span class="badge badge-${isEnabled ? 'enabled' : 'disabled'}">${isEnabled ? 'enabled' : 'disabled'}</span>
-                        <span>v${p.version}</span>
+                        <span>v${escapeHtml(p.version)}</span>
                     </div>
                 `;
 
@@ -173,13 +178,13 @@
             });
         }
 
-        async function selectPlugin(plugin) {
+        async         function selectPlugin(plugin, event) {
             selectedPlugin = plugin;
             document.getElementById('emptyState').style.display = 'none';
             document.getElementById('pluginDetail').style.display = 'block';
 
             document.querySelectorAll('.plugin-card').forEach(c => c.classList.remove('active'));
-            event.currentTarget.classList.add('active');
+            if (event && event.currentTarget) event.currentTarget.classList.add('active');
 
             document.getElementById('pluginName').textContent = plugin.name;
             document.getElementById('pluginDesc').textContent = plugin.description;
@@ -204,7 +209,7 @@
                 console.error('Failed to load plugin details:', error);
             }
 
-            showTab('commands');
+            showTab('commands', null);
         }
 
         function renderCommands(commands) {
@@ -215,8 +220,8 @@
                 const item = document.createElement('div');
                 item.className = 'cmd-item';
                 item.innerHTML = `
-                    <span class="cmd-name">!${name}</span>
-                    <span class="cmd-desc">${cmd.description}</span>
+                    <span class="cmd-name">!${escapeHtml(name)}</span>
+                    <span class="cmd-desc">${escapeHtml(cmd.description)}</span>
                 `;
                 list.appendChild(item);
             });
@@ -254,16 +259,16 @@
         function renderInfo(manifest) {
             const info = document.getElementById('pluginInfo');
             info.innerHTML = `
-                <div class="config-item"><span class="config-key">Name</span><span>${manifest.name}</span></div>
-                <div class="config-item"><span class="config-key">Version</span><span>${manifest.version}</span></div>
-                <div class="config-item"><span class="config-key">Description</span><span>${manifest.description}</span></div>
+                <div class="config-item"><span class="config-key">Name</span><span>${escapeHtml(manifest.name)}</span></div>
+                <div class="config-item"><span class="config-key">Version</span><span>${escapeHtml(manifest.version)}</span></div>
+                <div class="config-item"><span class="config-key">Description</span><span>${escapeHtml(manifest.description)}</span></div>
                 <div class="config-item"><span class="config-key">Commands</span><span>${Object.keys(manifest.commands || {}).length}</span></div>
             `;
         }
 
-        function showTab(tab) {
+        function showTab(tab, event) {
             document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-            event.currentTarget?.classList?.add('active');
+            if (event && event.currentTarget) event.currentTarget.classList.add('active');
 
             document.getElementById('commandsTab').style.display = tab === 'commands' ? 'block' : 'none';
             document.getElementById('configTab').style.display = tab === 'config' ? 'block' : 'none';
@@ -318,7 +323,7 @@
             });
 
             renderPluginLists();
-            selectPlugin(selectedPlugin);
+            selectPlugin(selectedPlugin, null);
         }
 
         async function updateStatus() {

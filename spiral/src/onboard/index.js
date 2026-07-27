@@ -1,6 +1,6 @@
 const path = require('path');
 const {
-  intro, outro, checkCancel,
+  intro, outro, checkCancel, cancel,
   text, password, confirm, select, selectKey,
   multiselect, spinner, log, note
 } = require('./prompts');

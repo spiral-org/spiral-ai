@@ -28,7 +28,7 @@ class SpiCompiler {
 
       if (firstWord === 'END') { i++; continue; }
 
-      if (firstWord === 'ELSE' || firstWord === 'ELSE IF' || firstWord === 'CATCH') {
+      if (firstWord === 'ELSE' || line.trim().startsWith('ELSE IF') || firstWord === 'CATCH') {
         i++; continue;
       }
 
@@ -125,7 +125,7 @@ class SpiCompiler {
       if (firstWord === 'IF' && cw === 'ELSE') {
         break;
       }
-      if (firstWord === 'IF' && cw === 'ELSE IF') {
+      if (firstWord === 'IF' && current.trim().startsWith('ELSE IF')) {
         break;
       }
       if (firstWord === 'TRY' && cw === 'CATCH') {
@@ -182,7 +182,7 @@ class SpiCompiler {
       const line = lines[i];
       const cw = line.split(/\s/)[0];
 
-      if (cw === 'ELSE IF') {
+      if (line.trim().startsWith('ELSE IF')) {
         const condition = line.slice('ELSE IF'.length).trim();
         i++;
         const childLines = [];
@@ -461,7 +461,7 @@ class SpiCompiler {
     let content = isEphemeral ? rest.slice(0, -' EPHEMERAL'.length).trim() : rest;
     const contentExpr = this.compileExprInString(content);
     if (isEphemeral) {
-      return `await message.reply({ content: ${contentExpr}, ephemeral: true });`;
+      return `await message.reply({ content: ${contentExpr}, ephemeral: true, components: buildComponents(_buttons, _selects) });`;
     }
     return `await message.reply({ content: ${contentExpr}, components: buildComponents(_buttons, _selects) });`;
   }
@@ -674,7 +674,7 @@ class SpiCompiler {
 
   compileExprInString(text) {
     if (/^\$[\w.]+$/.test(text)) {
-      return `resolveStr(${"$" + text.slice(1)})`;
+      return `resolveStr("$${text.slice(1)}")`;
     }
     if (/^\$\{/.test(text)) {
       return `resolveStr("${text.replace(/"/g, '\\"')}")`;
