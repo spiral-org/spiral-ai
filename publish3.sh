@@ -1,7 +1,7 @@
 #!/bin/bash
 # Publish spiralcord to npm (bundle + obfuscate)
 # Usage: ./publish3.sh <version>
-# Runs from workspace root — build.js, obfuscate-custom.js and publish3.sh live here,
+# Runs from workspace root — build.js, obfuscate-custom2.js and publish3.sh live here,
 # outside the published package.
 
 set -e
@@ -43,10 +43,23 @@ echo ""
 echo "Bundling with esbuild..."
 node "$(dirname "$0")/build.js"
 
+# Remove individual src files now bundled into src/index.js
+echo "Cleaning bundled files..."
+rm -rf "$SPIRAL_DIR/src/runtime.js"
+rm -rf "$SPIRAL_DIR/src/test.js"
+rm -rf "$SPIRAL_DIR/src/test"
+rm -rf "$SPIRAL_DIR/src/plugins"
+rm -rf "$SPIRAL_DIR/src/onboard"
+rm -rf "$SPIRAL_DIR/src/spi"
+rm -rf "$SPIRAL_DIR/src/market"
+rm -rf "$SPIRAL_DIR/src/generate"
+rm -rf "$SPIRAL_DIR/src/graph"
+rm -rf "$SPIRAL_DIR/spm/lib"
+
 # Obfuscate
 echo ""
 echo "Obfuscating with custom encoding..."
-node "$(dirname "$0")/obfuscate-custom.js"
+node "$(dirname "$0")/obfuscate-custom2.js"
 
 # Navigate to spiral/ for npm publish
 cd "$SPIRAL_DIR"
