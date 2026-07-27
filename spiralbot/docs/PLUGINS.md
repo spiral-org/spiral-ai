@@ -274,6 +274,34 @@ await interaction.reply(`${msg} ${user}!`);
 
 ## SpiralScript Plugin
 
+### Tiny Syntax (new, recommended)
+
+```
+hello "Say hello":
+  @hi, @hey
+  wait 3
+  "Hello {user.name}!"
+
+balance:
+  db user:balance
+  "You have {db_value} coins"
+
+give:
+  needs user amount
+  can ADMINISTRATOR
+  @grant
+  add user:{user} {amount}
+  "Gave {amount} coins"
+
+on join:
+  save user:welcome "1"
+  "Welcome!"
+
+#ff0000 "Error" "Something broke"
+```
+
+### Classic Syntax (old, still supported)
+
 ```
 COMMAND hello "Say hello"
   ALIASES hi, hey
@@ -286,7 +314,36 @@ COMMAND hello "Say hello"
 END
 ```
 
-### SpiralScript keywords
+### Tiny Syntax Keywords
+
+| Tiny | Maps To | Description |
+|------|---------|-------------|
+| `name:` / `name "desc":` | `COMMAND` | Define a command |
+| `@a, @b` | `ALIASES` | Alternative names |
+| `wait <sec>` | `COOLDOWN` | Cooldown per user |
+| `needs <name>` | `REQUIRES_ARGS` | Required argument name |
+| `can <perm>` | `REQUIRES_PERMISSION` | Required permission |
+| `"text"` | `RESPONSE` | Single response |
+| `"a" \| "b"` | `RESPONSE_POOL` | Random response pool |
+| `#hex` | `EMBED` | Embed with color |
+| `say / reply <text>` | `REPLY` | Send message |
+| `save <key> <val>` | `DB_SET` | Write to database |
+| `load / db <key>` | `DB_GET` | Read from database |
+| `add <key> <amt>` | `DB_ADD` | Add to database value |
+| `remove <key> <amt>` | `DB_SUB` | Subtract from database |
+| `delete <key>` | `DB_DELETE` | Delete from database |
+| `got <key>` | `DB_HAS` | Check if key exists |
+| `set $var = <val>` | `SET` | Set variable |
+| `on <hook>:` | `ON_HOOK` | Event hook |
+| `use <module>` | — | Import JS from src/lib |
+| `cd` | `COOLDOWN` | Shorthand for cooldown |
+| `config <key>` | `GET_CONFIG` | Read plugin config |
+| `api <name>` | `PLUGIN_API` | Call another plugin's API |
+| `emit <hook>` | `EMIT_HOOK` | Trigger a hook event |
+
+All classic keywords (`COMMAND`, `RESPONSE`, `DB_GET`, etc.) still work.
+
+### Classic Syntax Keywords
 
 | Keyword | Description |
 |---------|-------------|
@@ -308,6 +365,29 @@ END
 | `REPLY_EMBED` | Send the embed |
 
 ### Variables
+
+| Variable | Replaced With |
+|----------|---------------|
+| `{user.id}` | User's Discord ID |
+| `{user.name}` | Username |
+| `{channel.id}` | Channel ID |
+| `{guild.id}` | Server ID |
+| `{guild.name}` | Server name |
+| `{args}` | Command arguments |
+| `{prefix}` | Bot prefix |
+| `{db_value}` | Value from last `db`/`load`/`DB_GET` |
+
+### Inline JavaScript
+
+Any line that doesn't match a keyword is treated as inline JavaScript:
+
+```spi
+counter:
+  let count = runtime.db.get("counter") || 0;
+  count++;
+  runtime.db.set("counter", count);
+  "Count: {count}"
+```
 
 | Variable | Replaced With |
 |----------|---------------|

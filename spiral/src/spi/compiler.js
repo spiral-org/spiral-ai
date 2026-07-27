@@ -1,8 +1,12 @@
-const { stripInlineComment, isBlockStarter, isStatement, HIDDEN_KEYWORDS } = require('./keywords');
+const { stripInlineComment, isBlockStarter, isStatement, STATEMENTS, HIDDEN_KEYWORDS, normalizeTiny } = require('./keywords');
 const { compileExpression, compileSetAssignment, splitArgs } = require('./expressions');
+const path = require('path');
+const fs = require('fs');
 
 class SpiCompiler {
-  compile(source, manifest) {
+  compile(source, manifest, pluginDir) {
+    this.pluginDir = pluginDir || null;
+    this.useModules = [];
     const lines = this.parseLines(source);
     const blocks = this.parseBlocks(lines);
     return this.compileModule(blocks, manifest);
@@ -12,7 +16,7 @@ class SpiCompiler {
     const lines = [];
     for (const raw of source.split('\n')) {
       const trimmed = raw.trim();
-      if (trimmed === '' || trimmed.startsWith('#')) continue;
+      if (trimmed === '' || trimmed.startsWith('#') || trimmed.startsWith('//')) continue;
       const cleaned = stripInlineComment(trimmed);
       if (cleaned) lines.push(cleaned);
     }
@@ -23,21 +27,33 @@ class SpiCompiler {
     const blocks = [];
     let i = 0;
     while (i < lines.length) {
-      const line = lines[i];
+      let line = lines[i];
+      const normalized = normalizeTiny(line);
+      const expanded = Array.isArray(normalized) ? normalized : [normalized];
+      lines.splice(i, 1, ...expanded);
+      line = lines[i];
+
       const firstWord = line.split(/\s/)[0];
 
       if (firstWord === 'END') { i++; continue; }
+      if (firstWord === 'ELSE' || line.trim().startsWith('ELSE IF') || firstWord === 'CATCH') { i++; continue; }
 
-      if (firstWord === 'ELSE' || line.trim().startsWith('ELSE IF') || firstWord === 'CATCH') {
-        i++; continue;
+      if (firstWord === 'use') {
+        const moduleName = line.slice(3).trim();
+        blocks.push({ type: 'use', moduleName, line: -1 });
+        i++;
+        continue;
       }
 
       if (isBlockStarter(firstWord)) {
         const block = this.parseBlock(lines, i);
         blocks.push(block.node);
         i = block.nextIndex;
-      } else {
+      } else if (STATEMENTS.has(firstWord) || firstWord === 'RESPONSE' || firstWord === 'REPLY') {
         blocks.push({ type: 'statement', line });
+        i++;
+      } else {
+        blocks.push({ type: 'inline_js', line });
         i++;
       }
     }
@@ -54,6 +70,7 @@ class SpiCompiler {
     if (firstWord === 'COMMAND' || firstWord === 'SLASH_COMMAND') {
       const m = rest.match(/^(\S+)\s+"([^"]*)"/);
       if (m) { block.meta.name = m[1]; block.meta.description = m[2]; }
+      else { block.meta.name = rest.split(/\s/)[0]; block.meta.description = ''; }
       block.meta.isSlash = firstWord === 'SLASH_COMMAND';
       block.meta.options = [];
       block.meta.aliases = [];
@@ -114,6 +131,8 @@ class SpiCompiler {
     while (i < lines.length && depth > 0) {
       const current = lines[i];
       const cw = current.split(/\s/)[0];
+      const normResult = normalizeTiny(current);
+      const cwNorm = Array.isArray(normResult) ? normResult[0].split(/\s/)[0] : normResult.split(/\s/)[0];
 
       if (cw === 'END') {
         depth--;
@@ -122,23 +141,52 @@ class SpiCompiler {
         i++; continue;
       }
 
-      if (firstWord === 'IF' && cw === 'ELSE') {
-        break;
-      }
-      if (firstWord === 'IF' && current.trim().startsWith('ELSE IF')) {
-        break;
-      }
-      if (firstWord === 'TRY' && cw === 'CATCH') {
-        break;
-      }
+      if (firstWord === 'IF' && cw === 'ELSE') { break; }
+      if (firstWord === 'IF' && current.trim().startsWith('ELSE IF')) { break; }
+      if (firstWord === 'TRY' && cw === 'CATCH') { break; }
 
-      if (isBlockStarter(cw)) {
+      if (isBlockStarter(cw) || isBlockStarter(cwNorm)) {
+        const topLevelBlocks = ['COMMAND', 'SLASH_COMMAND', 'ON_HOOK', 'ON_BUTTON', 'ON_SELECT'];
+        if (topLevelBlocks.includes(firstWord) && (topLevelBlocks.includes(cw) || topLevelBlocks.includes(cwNorm))) {
+          break;
+        }
         const nested = this.parseBlock(lines, i);
         block.children.push(nested.node);
         i = nested.nextIndex;
       } else {
-        this.processMetaLine(block, current);
-        block.children.push({ type: 'statement', line: current });
+        const cNormalized = normalizeTiny(current);
+        const cNormLines = Array.isArray(cNormalized) ? cNormalized : [cNormalized];
+        let isMeta = false;
+        for (const nl of cNormLines) {
+          const nw = nl.split(/\s/)[0];
+          const metaKeywords = ['ALIASES', 'COOLDOWN', 'REQUIRES_ARGS', 'REQUIRES_PERMISSION', 'OPTION', 'HIDDEN', 'TITLE', 'DESCRIPTION', 'THUMBNAIL', 'IMAGE', 'FOOTER', 'AUTHOR', 'URL', 'TIMESTAMP', 'FIELD'];
+          if (metaKeywords.includes(nw)) { isMeta = true; break; }
+        }
+        if (isMeta) {
+          for (const nl of cNormLines) {
+            this.processMetaLine(block, nl);
+          }
+          i++; continue;
+        }
+        if (cw === 'use' || cwNorm === 'use') {
+          block.useStmts = block.useStmts || [];
+          block.useStmts.push(current.slice(3).trim());
+          i++; continue;
+        }
+        if (cNormalized === 'RESPONSE_POOL') {
+          block.children.push({ type: 'RESPONSE_POOL', children: [], meta: {} });
+        } else if (cNormLines.length > 1 && cNormLines[0] === 'RESPONSE_POOL') {
+          block.children.push({ type: 'RESPONSE_POOL', children: [], meta: {} });
+          for (let idx = 1; idx < cNormLines.length - 1; idx++) {
+            block.children.push({ type: 'response', line: cNormLines[idx] });
+          }
+        } else if (typeof cNormalized === 'string' && cNormalized.startsWith('RESPONSE ')) {
+          block.children.push({ type: 'statement', line: cNormalized });
+        } else if (typeof cNormalized === 'string' && cNormalized.startsWith('#')) {
+          block.children.push({ type: 'statement', line: cNormalized.split('\n')[0] });
+        } else {
+          block.children.push({ type: 'statement', line: cNormalized });
+        }
         i++;
       }
     }
@@ -210,9 +258,7 @@ class SpiCompiler {
         }
         elseBody = this.parseBlocks(childLines);
         break;
-      } else {
-        break;
-      }
+      } else { break; }
     }
 
     return { elseIfs, elseBody, nextIndex: i };
@@ -243,67 +289,76 @@ class SpiCompiler {
     const firstWord = line.split(/\s/)[0];
     const rest = line.slice(firstWord.length).trim();
 
-    if (!block.meta) return;
+    if (!block.meta) return false;
 
     if (firstWord === 'OPTION' && (block.type === 'COMMAND' || block.type === 'SLASH_COMMAND')) {
       const m = rest.match(/^(\w+)\s+(\S+)\s+"([^"]+)"\s*(REQUIRED|OPTIONAL)?/);
       if (m) block.meta.options.push({ type: m[1], name: m[2], description: m[3], required: m[4] === 'REQUIRED' });
+      return true;
     } else if (firstWord === 'ALIASES') {
       block.meta.aliases = rest.split(',').map(a => a.trim());
+      return true;
     } else if (firstWord === 'COOLDOWN') {
       const parts = rest.split(/\s+/);
       block.meta.cooldown = parseInt(parts[0], 10) || 0;
       if (parts.length > 1) block.meta.cooldownMessage = parts.slice(1).join(' ').replace(/^"|"$/g, '');
+      return true;
     } else if (firstWord === 'REQUIRES_ARGS') {
       block.meta.requiresArgs = rest.replace(/^"|"$/g, '');
+      return true;
     } else if (firstWord === 'REQUIRES_PERMISSION') {
       block.meta.requiresPermission = rest;
+      return true;
     } else if (firstWord === 'HIDDEN') {
       block.meta.hidden = true;
+      return true;
     } else if (block.type === 'EMBED') {
-      if (firstWord === 'TITLE') block.meta.title = rest.replace(/^"|"$/g, '');
-      else if (firstWord === 'DESCRIPTION') block.meta.description = rest.replace(/^"|"$/g, '');
-      else if (firstWord === 'THUMBNAIL') block.meta.thumbnail = rest.replace(/^"|"$/g, '');
-      else if (firstWord === 'IMAGE') block.meta.image = rest.replace(/^"|"$/g, '');
-      else if (firstWord === 'FOOTER') {
+      if (firstWord === 'TITLE') { block.meta.title = rest.replace(/^"|"$/g, ''); return true; }
+      if (firstWord === 'DESCRIPTION') { block.meta.description = rest.replace(/^"|"$/g, ''); return true; }
+      if (firstWord === 'THUMBNAIL') { block.meta.thumbnail = rest.replace(/^"|"$/g, ''); return true; }
+      if (firstWord === 'IMAGE') { block.meta.image = rest.replace(/^"|"$/g, ''); return true; }
+      if (firstWord === 'FOOTER') {
         const fParts = splitArgs(rest);
         block.meta.footer = (fParts[0] || '').replace(/^"|"$/g, '');
         block.meta.footerIcon = (fParts[1] || '').replace(/^"|"$/g, '');
+        return true;
       }
-      else if (firstWord === 'AUTHOR') {
+      if (firstWord === 'AUTHOR') {
         const aParts = splitArgs(rest);
         block.meta.author = (aParts[0] || '').replace(/^"|"$/g, '');
         block.meta.authorIcon = (aParts[1] || '').replace(/^"|"$/g, '');
         block.meta.authorUrl = (aParts[2] || '').replace(/^"|"$/g, '');
+        return true;
       }
-      else if (firstWord === 'URL') block.meta.url = rest.replace(/^"|"$/g, '');
-      else if (firstWord === 'TIMESTAMP') block.meta.timestamp = true;
-      else if (firstWord === 'FIELD') {
+      if (firstWord === 'URL') { block.meta.url = rest.replace(/^"|"$/g, ''); return true; }
+      if (firstWord === 'TIMESTAMP') { block.meta.timestamp = true; return true; }
+      if (firstWord === 'FIELD') {
         const fMatch = rest.match(/"([^"]+)"\s+"([^"]+)"(?:\s+INLINE)?/);
         if (fMatch) block.meta.fields.push({ name: fMatch[1], value: fMatch[2], inline: rest.includes('INLINE') });
+        return true;
       }
     } else if (block.type === 'SELECT') {
       if (firstWord === 'OPTION') {
         const oMatch = rest.match(/"([^"]+)"\s+VALUE\s+(\S+)/);
         if (oMatch) block.meta.options.push({ label: oMatch[1], value: oMatch[2] });
+        return true;
       }
     }
+    return false;
   }
 
   compileModule(blocks, manifest) {
     const commands = {};
     const hooks = {};
-    let pendingEmbed = null;
-    let pendingButtons = [];
-    let pendingSelects = [];
-    let pendingPool = null;
-    let currentCommandName = '';
+    const useStmts = [];
 
     for (const block of blocks) {
-      if (block.type === 'COMMAND' || block.type === 'SLASH_COMMAND') {
+      if (block.type === 'use') {
+        useStmts.push(block.moduleName);
+      } else if (block.type === 'COMMAND' || block.type === 'SLASH_COMMAND') {
+        if (block.useStmts) useStmts.push(...block.useStmts);
         const compiled = this.compileCommand(block);
         commands[compiled.name] = compiled;
-        currentCommandName = compiled.name;
       } else if (block.type === 'ON_BUTTON') {
         const handler = this.compileEventHandler(block, 'interaction_received', 'customId');
         hooks.interaction_received = hooks.interaction_received || [];
@@ -314,13 +369,28 @@ class SpiCompiler {
         hooks.interaction_received.push(handler);
       } else if (block.type === 'ON_HOOK') {
         const hookName = block.meta.hookName;
+        if (block.useStmts) useStmts.push(...block.useStmts);
         const code = this.compileChildren(block.children);
         hooks[hookName] = hooks[hookName] || [];
-        hooks[hookName].push({ customId: null, code });
+        hooks[hookName].push({ customId: null, code, useStmts });
       }
     }
 
-    return this.buildModule(commands, hooks, manifest);
+    return this.buildModule(commands, hooks, manifest, useStmts);
+  }
+
+  resolveUse(moduleName) {
+    if (!this.pluginDir) return null;
+    const names = [moduleName, moduleName + '.js', moduleName + '.mjs', moduleName + '.cjs'];
+    const dirs = ['src', 'lib', ''];
+    for (const dir of dirs) {
+      const base = dir ? path.join(this.pluginDir, dir) : this.pluginDir;
+      for (const name of names) {
+        const p = path.join(base, name);
+        if (fs.existsSync(p)) return p;
+      }
+    }
+    return null;
   }
 
   compileCommand(block) {
@@ -412,6 +482,8 @@ class SpiCompiler {
         code += this.compileSelectBlock(child);
       } else if (child.type === 'RESPONSE_POOL') {
         code += this.compileResponsePool(child);
+      } else if (child.type === 'inline_js') {
+        code += child.line + ';\n';
       }
     }
     return code;
@@ -425,7 +497,7 @@ class SpiCompiler {
       case 'SET': return this.compileSet(rest);
       case 'REPLY': return this.compileReply(rest);
       case 'REPLY_EMBED': return this.compileReplyEmbed();
-      case 'RESPONSE': return `return resolveStr(${this.quoteStr(rest)});`;
+      case 'RESPONSE': return this.compileResponse(rest);
       case 'DB_SET': return this.compileDBSet(rest);
       case 'DB_GET': return this.compileDBGet(rest);
       case 'DB_ADD': return this.compileDBAdd(rest, 1);
@@ -442,8 +514,17 @@ class SpiCompiler {
       case 'BUTTON': return this.compileButton(rest);
       case 'BREAK': return 'break;';
       case 'CONTINUE': return 'continue;';
-      default: return `// unknown: ${line}`;
+      default: {
+        if (rest === '' && (firstWord.startsWith('"') || firstWord.startsWith("'"))) {
+          return `return resolveStr(${firstWord});\n`;
+        }
+        return firstWord + (rest ? ' ' + rest : '') + ';';
+      }
     }
+  }
+
+  compileResponse(rest) {
+    return `return resolveStr(${this.quoteStr(rest)});`;
   }
 
   compileSet(rest) {
@@ -694,6 +775,42 @@ class SpiCompiler {
     return map[type] || 3;
   }
 
+  buildUseRequires() {
+    const dir = this.pluginDir;
+    if (!dir) return '';
+    let code = '';
+    const resolved = new Set();
+    const lines = [];
+    try {
+      const srcDir = path.join(dir, 'src');
+      const libDir = path.join(dir, 'lib');
+      const files = [];
+      if (fs.existsSync(srcDir)) {
+        files.push(...fs.readdirSync(srcDir).filter(f => f.endsWith('.js') || f.endsWith('.mjs')));
+      }
+      if (fs.existsSync(libDir)) {
+        files.push(...fs.readdirSync(libDir).filter(f => f.endsWith('.js') || f.endsWith('.mjs')));
+      }
+      for (const f of files) {
+        const name = path.basename(f, path.extname(f));
+        if (!resolved.has(name)) {
+          resolved.add(name);
+          const srcPath = path.join(srcDir, f);
+          const libPath = path.join(libDir, f);
+          const p = fs.existsSync(srcPath) ? srcPath : libPath;
+          lines.push(`const _mod_${name} = require("${p}");`);
+          lines.push(`const ${name} = _mod_${name}.default || _mod_${name};`);
+        }
+      }
+    } catch {}
+    code = lines.join('\n');
+    return code;
+  }
+
+  compileCommandHelper(useRequires) {
+    return useRequires ? useRequires + '\n' : '';
+  }
+
   buildHelpersCode() {
     return `
       const resolveVar = (name) => ctx.get(name) ?? name;
@@ -823,12 +940,15 @@ class SpiCompiler {
     `;
   }
 
-  buildModule(commands, hooks, manifest) {
+  buildModule(commands, hooks, manifest, useStmts) {
     const init = async (config, runtime) => {};
+
+    const useCode = this.buildUseRequires();
 
     const processedCommands = {};
     for (const [name, cmd] of Object.entries(commands)) {
       const body = [
+        useCode,
         'const ctx = new Map();',
         cmd.helpersCode,
         cmd.contextCode,
@@ -837,7 +957,7 @@ class SpiCompiler {
       ].filter(Boolean).join('\n');
 
       const fnBody = `return async (message, args, runtime) => { ${body} }`;
-      const fn = new Function(fnBody)();
+      const fn = new Function('require', fnBody)(require);
       processedCommands[name] = {
         description: cmd.description,
         slash: cmd.slash,
@@ -885,7 +1005,7 @@ class SpiCompiler {
             let _embed = null;
             ${handler.code}
           `;
-          const fn = new Function(`return async (payload, runtime) => { ${hookBody} }`)();
+          const fn = new Function('require', `return async (payload, runtime) => { ${useCode}\n${hookBody} }`)(require);
           processedHooks[hookName].push(fn);
         }
       }

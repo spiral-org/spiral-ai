@@ -109,7 +109,7 @@ class SpiralPluginManager extends EventEmitter {
 
     const [config, pluginModule] = await Promise.all([
       this.loadPluginConfig(configSchemaPath, configPath),
-      this._loadModule(indexPath, dslPath, manifest)
+      this._loadModule(indexPath, dslPath, manifest, pluginPath)
     ]);
 
     if (!pluginModule) return;
@@ -123,6 +123,22 @@ class SpiralPluginManager extends EventEmitter {
       }
     } catch (error) {
       console.error(`[manager] Init failed for ${manifest.name}:`, error.message);
+    }
+
+    if (pluginModule && typeof pluginModule === 'object') {
+      const reserved = new Set(['hooks', 'api', 'repl', 'init', 'commands', 'keywords', 'name', 'version', 'description']);
+      const flatCommands = {};
+      for (const [key, val] of Object.entries(pluginModule)) {
+        if (reserved.has(key)) continue;
+        if (typeof val === 'function') {
+          flatCommands[key] = { description: '', execute: val };
+        } else if (val && typeof val === 'object' && (val.run || val.execute)) {
+          flatCommands[key] = { description: val.desc || val.description || '', execute: val.run || val.execute, slash: val.slash || false };
+        }
+      }
+      if (Object.keys(flatCommands).length > 0) {
+        pluginModule.commands = { ...flatCommands, ...(pluginModule.commands || {}) };
+      }
     }
 
     if (pluginModule.commands) {
@@ -159,7 +175,7 @@ class SpiralPluginManager extends EventEmitter {
     console.log(`[manager] Loaded ${manifest.name} v${manifest.version}`);
   }
 
-  async _loadModule(indexPath, dslPath, manifest) {
+  async _loadModule(indexPath, dslPath, manifest, pluginDir) {
     try {
       await fs.access(indexPath);
       const resolved = require.resolve(indexPath);
@@ -176,7 +192,7 @@ class SpiralPluginManager extends EventEmitter {
       await fs.access(spiPath);
       const spiContent = await fs.readFile(spiPath, 'utf-8');
       const { SpiCompiler } = require('../spi/compiler');
-      return new SpiCompiler().compile(spiContent, manifest);
+      return new SpiCompiler().compile(spiContent, manifest, pluginDir);
     } catch (error) {
       if (error.code !== 'ENOENT') {
         console.error(`[manager] Failed to load ${spiPath}:`, error.message);
