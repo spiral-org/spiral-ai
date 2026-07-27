@@ -360,17 +360,33 @@ class SpiralRuntime {
       return cmd;
     });
 
+    const seen = new Set();
+    const deduped = [];
+    for (const cmd of body) {
+      const name = cmd.name || cmd.description?.split(' ')[0];
+      if (seen.has(name)) {
+        console.warn(`[runtime] Skipping duplicate slash command: "${name}"`);
+        continue;
+      }
+      seen.add(name);
+      deduped.push(cmd);
+    }
+
+    if (deduped.length !== body.length) {
+      console.log(`[runtime] Deduplicated: ${body.length} → ${deduped.length} unique slash commands`);
+    }
+
     const BATCH_SIZE = 100;
 
     if (this.config.perGuildSlash) {
       const guilds = options.guilds || [...this.client.guilds.cache.values()];
-      console.log(`[runtime] Registering ${body.length} slash commands in ${guilds.length} guild(s)...`);
+      console.log(`[runtime] Registering ${deduped.length} slash commands in ${guilds.length} guild(s)...`);
 
       for (const guild of guilds) {
         const guildId = guild.id || guild;
         try {
-          for (let i = 0; i < body.length; i += BATCH_SIZE) {
-            const batch = body.slice(i, i + BATCH_SIZE);
+          for (let i = 0; i < deduped.length; i += BATCH_SIZE) {
+            const batch = deduped.slice(i, i + BATCH_SIZE);
             await rest.put(Routes.applicationGuildCommands(clientId, guildId), { body: batch });
           }
           const name = guild.name || guildId;
@@ -380,10 +396,10 @@ class SpiralRuntime {
         }
       }
     } else {
-      console.log(`[runtime] Registering ${body.length} slash commands globally...`);
+      console.log(`[runtime] Registering ${deduped.length} slash commands globally...`);
       try {
-        for (let i = 0; i < body.length; i += BATCH_SIZE) {
-          const batch = body.slice(i, i + BATCH_SIZE);
+        for (let i = 0; i < deduped.length; i += BATCH_SIZE) {
+          const batch = deduped.slice(i, i + BATCH_SIZE);
           await rest.put(Routes.applicationCommands(clientId), { body: batch });
         }
       } catch (err) {
