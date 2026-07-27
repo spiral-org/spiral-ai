@@ -1018,7 +1018,7 @@ class SpiCompiler {
           try {
             await fn(payload, rt);
           } catch (e) {
-            console.error(`[spi] Hook ${hookName} error:`, e.message);
+            rt.logger?.error('spi', `Hook ${hookName} error:`, e.message);
           }
         }
       };

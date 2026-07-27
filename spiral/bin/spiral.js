@@ -122,7 +122,11 @@ async function loadConfig() {
       prefix: '!',
       intents: ['Guilds', 'GuildMessages', 'MessageContent'],
       clientId: '',
-      disabledCommands: []
+      disabledCommands: [],
+      logging: {
+        level: 'info',
+        file: 'logs/spiral.log'
+      }
     };
     fs.writeFileSync(configPath, JSON.stringify(defaultConfig, null, 2));
     console.log('Created spiral.json — edit it with your bot token, then run "spiral run".');
@@ -1053,6 +1057,31 @@ program
     const { addField } = require('../src/onboard');
     const configPath = path.join(process.cwd(), 'spiral.json');
     await addField(configPath, field, options.value);
+  });
+
+program
+  .command('logs')
+  .description('Tail live log file')
+  .option('-l, --level <level>', 'Filter by level (debug, info, warn, error)')
+  .option('-n, --lines <count>', 'Number of recent lines', '50')
+  .action(async (options) => {
+    const configPath = path.join(process.cwd(), 'spiral.json');
+    let config = {};
+    try { config = JSON.parse(fs.readFileSync(configPath, 'utf-8')); } catch {}
+    const logFile = config.logging?.file || 'logs/spiral.log';
+    const absFile = path.resolve(logFile);
+
+    if (!fs.existsSync(absFile)) {
+      console.log(`Log file not found: ${absFile}`);
+      console.log('Start the bot with spiral run --logging first.');
+      process.exit(1);
+    }
+
+    const { spawn } = require('child_process');
+    const tail = spawn('tail', ['-n', String(options.lines), '-f', absFile], { stdio: 'inherit' });
+    tail.on('exit', () => process.exit(0));
+
+    process.on('SIGINT', () => { tail.kill(); process.exit(0); });
   });
 
 program.parse();

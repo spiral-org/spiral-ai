@@ -8,6 +8,7 @@ class SpiralPluginManager extends EventEmitter {
   constructor(runtime) {
     super();
     this.runtime = runtime;
+    this.logger = runtime.logger ? runtime.logger.child('manager') : { info(){}, warn(){}, error(){} };
     this.plugins = new Map();
     this.commands = new Map();
     this.pluginAPIs = new Map();
@@ -56,7 +57,7 @@ class SpiralPluginManager extends EventEmitter {
       try {
         await this.loadPlugin(folder, pluginPath, manifest);
       } catch (error) {
-        console.error(`[manager] Failed to load ${manifest.name}:`, error.message);
+        this.logger.error('manager', `Failed to load ${manifest.name}:`, error.message);
       }
     }
   }
@@ -74,7 +75,7 @@ class SpiralPluginManager extends EventEmitter {
     const visit = (name) => {
       if (visited.has(name)) return;
       if (visiting.has(name)) {
-        console.error(`[manager] Circular dependency detected: ${name}`);
+        this.logger.error('manager', `Circular dependency detected: ${name}`);
         return;
       }
       visiting.add(name);
@@ -83,7 +84,7 @@ class SpiralPluginManager extends EventEmitter {
       if (m && m.manifest.dependencies) {
         for (const dep of Object.keys(m.manifest.dependencies)) {
           if (!manifestMap.has(dep)) {
-            console.warn(`[manager] Missing dependency "${dep}" for ${name}`);
+            this.logger.warn('manager', `Missing dependency "${dep}" for ${name}`);
           }
           visit(dep);
         }
@@ -122,7 +123,7 @@ class SpiralPluginManager extends EventEmitter {
         await pluginModule.init(config, this.runtime);
       }
     } catch (error) {
-      console.error(`[manager] Init failed for ${manifest.name}:`, error.message);
+      this.logger.error('manager', `Init failed for ${manifest.name}:`, error.message);
     }
 
     if (pluginModule && typeof pluginModule === 'object') {
@@ -159,7 +160,7 @@ class SpiralPluginManager extends EventEmitter {
           try {
             await handler(payload, this.runtime);
           } catch (error) {
-            console.error(`[manager] Hook error ${hookName} from ${manifest.name}:`, error.message);
+            this.logger.error('manager', `Hook error ${hookName} from ${manifest.name}:`, error.message);
           }
         };
         this.on(hookName, listener);
@@ -172,7 +173,7 @@ class SpiralPluginManager extends EventEmitter {
     }
 
     this.loadOrder.push(manifest.name);
-    console.log(`[manager] Loaded ${manifest.name} v${manifest.version}`);
+    this.logger.info('manager', `Loaded ${manifest.name} v${manifest.version}`);
   }
 
   async _loadModule(indexPath, dslPath, manifest, pluginDir) {
@@ -183,7 +184,7 @@ class SpiralPluginManager extends EventEmitter {
       return require(indexPath);
     } catch (error) {
       if (error.code !== 'ENOENT') {
-        console.error(`[manager] Failed to load ${indexPath}:`, error.message);
+        this.logger.error('manager', `Failed to load ${indexPath}:`, error.message);
       }
     }
 
@@ -195,7 +196,7 @@ class SpiralPluginManager extends EventEmitter {
       return new SpiCompiler().compile(spiContent, manifest, pluginDir);
     } catch (error) {
       if (error.code !== 'ENOENT') {
-        console.error(`[manager] Failed to load ${spiPath}:`, error.message);
+        this.logger.error('manager', `Failed to load ${spiPath}:`, error.message);
       }
     }
 
@@ -205,7 +206,7 @@ class SpiralPluginManager extends EventEmitter {
       return this.compileDSL(dslContent, manifest);
     } catch (error) {
       if (error.code !== 'ENOENT') {
-        console.error(`[manager] Failed to load ${dslPath}:`, error.message);
+        this.logger.error('manager', `Failed to load ${dslPath}:`, error.message);
       }
     }
 
@@ -232,15 +233,15 @@ class SpiralPluginManager extends EventEmitter {
       const conflictManifest = this.plugins.get(conflict.plugin)?.manifest;
       const policy = conflictManifest?.collision_policy || 'last-wins';
 
-      console.warn(`[manager] Command "${name}" collision: ${conflict.plugin} vs ${pluginName}`);
+      this.logger.warn('manager', `Command "${name}" collision: ${conflict.plugin} vs ${pluginName}`);
 
       if (policy === 'error') {
-        console.error(`[manager] Refusing ${pluginName}: "${name}" already registered`);
+        this.logger.error('manager', `Refusing ${pluginName}: "${name}" already registered`);
         return;
       }
 
       if (policy === 'first-wins') {
-        console.log(`[manager] Keeping ${conflict.plugin}'s "${name}" (first-wins)`);
+        this.logger.info('manager', `Keeping ${conflict.plugin}'s "${name}" (first-wins)`);
         return;
       }
     }
@@ -322,7 +323,7 @@ class SpiralPluginManager extends EventEmitter {
       await cmd.handler(message, args || [], this.runtime);
       return true;
     } catch (error) {
-      console.error(`[manager] Error executing ${name}:`, error);
+      this.logger.error('manager', `Error executing ${name}:`, error);
       await message.reply('An error occurred while executing this command.');
       return true;
     }
@@ -334,7 +335,7 @@ class SpiralPluginManager extends EventEmitter {
       try {
         await listener(payload);
       } catch (error) {
-        console.error(`[manager] Hook error ${eventName}:`, error.message);
+        this.logger.error('manager', `Hook error ${eventName}:`, error.message);
       }
     }
   }
@@ -345,7 +346,7 @@ class SpiralPluginManager extends EventEmitter {
       try {
         await listener(payload);
       } catch (error) {
-        console.error(`[manager] Hook error ${eventName}:`, error.message);
+        this.logger.error('manager', `Hook error ${eventName}:`, error.message);
       }
     }
   }
@@ -357,9 +358,10 @@ class SpiralPluginManager extends EventEmitter {
         const result = await listener(payload);
         if (result === true) return true;
       } catch (error) {
-        console.error(`[manager] Hook error ${eventName}:`, error.message);
+        this.logger.error('manager', `Hook error ${eventName}:`, error.message);
       }
     }
+  }
     return false;
   }
 

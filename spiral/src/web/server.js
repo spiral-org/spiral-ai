@@ -1,11 +1,13 @@
+const http = require('http');
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
-const http = require('http');
+const { Logger } = require('../logger');
 
 class SpiralWeb {
   constructor(runtime) {
     this.runtime = runtime;
+    this.logger = runtime?.logger?.child('web') || new Logger({ level: 'info' });
     this.app = express();
     this.server = http.createServer(this.app);
     this.port = process.env.PORT || 3000;
@@ -204,14 +206,14 @@ class SpiralWeb {
   start() {
     this.server.on('error', (error) => {
       if (error.code === 'EADDRINUSE') {
-        console.error(`Port ${this.port} is already in use`);
+        this.logger.error('web', `Port ${this.port} is already in use`);
       } else {
-        console.error('Server error:', error.message);
+        this.logger.error('web', 'Server error:', error.message);
       }
     });
 
     this.server.listen(this.port, () => {
-      console.log(`Spiralcord Web Manager running at http://localhost:${this.port}`);
+      this.logger.info('web', `Spiralcord Web Manager running at http://localhost:${this.port}`);
     });
   }
 

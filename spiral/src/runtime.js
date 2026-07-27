@@ -2,11 +2,13 @@ const { Client, GatewayIntentBits, Events } = require('discord.js');
 const fs = require('fs');
 const path = require('path');
 const SpiralPluginManager = require('./plugins/manager');
+const { Logger } = require('./logger');
 
 class SpiralDB {
-  constructor(filePath) {
+  constructor(filePath, logger) {
     this.filePath = filePath;
     this.data = {};
+    this.logger = logger;
     this._load();
   }
 
@@ -20,7 +22,7 @@ class SpiralDB {
       try {
         if (fs.existsSync(this.filePath)) {
           fs.copyFileSync(this.filePath, backup);
-          console.warn(`[db] Corrupt data backed up to ${backup}`);
+          this.logger.warn('db', `Corrupt data backed up to ${backup}`);
         }
       } catch {}
       this.data = {};
@@ -33,7 +35,7 @@ class SpiralDB {
       if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(this.filePath, JSON.stringify(this.data, null, 2));
     } catch (e) {
-      console.error('[db] Save error:', e.message);
+      this.logger.error('db', 'Save error:', e.message);
     }
   }
 
@@ -54,7 +56,7 @@ class SpiralDB {
     let obj = this.data;
     for (let i = 0; i < keys.length - 1; i++) {
       if (obj[keys[i]] !== undefined && typeof obj[keys[i]] !== 'object') {
-        console.warn(`[db] Overwriting non-object at key "${keys.slice(0, i + 1).join('.')}"`);
+        this.logger.warn('db', `Overwriting non-object at key "${keys.slice(0, i + 1).join('.')}"`);
       }
       if (!obj[keys[i]] || typeof obj[keys[i]] !== 'object') obj[keys[i]] = {};
       obj = obj[keys[i]];
@@ -66,7 +68,7 @@ class SpiralDB {
 
   add(key, amount) {
     if (typeof amount !== 'number' || isNaN(amount)) {
-      console.warn(`[db] add() received non-numeric amount: ${amount}`);
+      this.logger.warn('db', `add() received non-numeric amount: ${amount}`);
       amount = 0;
     }
     const current = this.get(key, 0);
@@ -114,6 +116,10 @@ class SpiralDB {
 class SpiralRuntime {
   constructor(config) {
     this.config = config || {};
+    this.logger = new Logger({
+      level: config.logging?.level || 'info',
+      file: config.logging?.file || null,
+    });
     if (!this.config.token || typeof this.config.token !== 'string') {
       throw new Error('Bot token is required. Set it in spiral.json');
     }
@@ -122,28 +128,28 @@ class SpiralRuntime {
     this.startTime = Date.now();
     this._pluginsDir = path.join(process.cwd(), 'plugins');
     this._unhandledHandler = null;
-    this.db = new SpiralDB(path.join(process.cwd(), 'data.json'));
+    this.db = new SpiralDB(path.join(process.cwd(), 'data.json'), this.logger);
   }
 
   async start() {
     const t0 = Date.now();
-    console.log('[runtime] Starting Spiralcord v' + require('../package.json').version);
+    this.logger.info('runtime', 'Starting Spiralcord v' + require('../package.json').version);
 
     this.client = new Client({ intents: this._resolveIntents() });
     this._bindEvents();
 
     this._sigintHandler = () => {
-      console.log('\n[runtime] SIGINT received, shutting down...');
+      this.logger.info('runtime', 'SIGINT received, shutting down...');
       this.stop().then(() => process.exit(0)).catch(() => process.exit(1));
     };
     process.on('SIGINT', this._sigintHandler);
 
-    console.log('[runtime] Loading plugins...');
+    this.logger.info('runtime', 'Loading plugins...');
     await this.pluginManager.loadPlugins(this._pluginsDir);
 
     const pluginCount = this.pluginManager.getPlugins().length;
     const commandCount = this.pluginManager.getAllCommands().size;
-    console.log(`[runtime] ${pluginCount} plugins, ${commandCount} commands loaded in ${Date.now() - t0}ms`);
+    this.logger.info('runtime', `${pluginCount} plugins, ${commandCount} commands loaded in ${Date.now() - t0}ms`);
 
     await this.client.login(this.config.token);
   }
@@ -175,7 +181,7 @@ class SpiralRuntime {
     };
     return intents.map(i => {
       if (map[i] !== undefined) return map[i];
-      console.warn(`[runtime] Unknown intent "${i}", skipping. Valid intents: ${Object.keys(map).join(', ')}`);
+      this.logger.warn('runtime', `Unknown intent "${i}", skipping. Valid intents: ${Object.keys(map).join(', ')}`);
       return GatewayIntentBits.Guilds;
     });
   }
@@ -187,7 +193,7 @@ class SpiralRuntime {
     }
 
     this.client.on(Events.ClientReady, async () => {
-      console.log(`[runtime] Ready as ${this.client.user.tag} | ${this.client.guilds.cache.size} servers | ${this.client.users.cache.size} users`);
+      this.logger.info('runtime', `Ready as ${this.client.user.tag} | ${this.client.guilds.cache.size} servers | ${this.client.users.cache.size} users`);
 
       await this.pluginManager.emitHook('bot_ready', {
         client: this.client,
@@ -225,12 +231,12 @@ class SpiralRuntime {
     });
 
     this.client.on(Events.GuildCreate, async (guild) => {
-      console.log(`[runtime] Joined: ${guild.name}`);
+      this.logger.info('runtime', `Joined: ${guild.name}`);
       await this.pluginManager.emitHook('guild_joined', { guild });
     });
 
     this.client.on(Events.GuildDelete, async (guild) => {
-      console.log(`[runtime] Left: ${guild.name}`);
+      this.logger.info('runtime', `Left: ${guild.name}`);
       await this.pluginManager.emitHook('guild_left', { guild });
     });
 
@@ -272,18 +278,18 @@ class SpiralRuntime {
     });
 
     this.client.on(Events.Error, (error) => {
-      console.error('[runtime] Error:', error.message);
+      this.logger.error('runtime', 'Error:', error.message);
     });
 
     this._unhandledHandler = (error) => {
-      console.error('[runtime] Unhandled:', error);
+      this.logger.error('runtime', 'Unhandled:', error);
     };
     process.on('unhandledRejection', this._unhandledHandler);
   }
 
   async restart() {
     const t0 = Date.now();
-    console.log('[runtime] Restarting...');
+    this.logger.info('runtime', 'Restarting...');
 
     try {
       await this.pluginManager.emitHook('bot_shutdown', { client: this.client });
@@ -300,15 +306,15 @@ class SpiralRuntime {
     try {
       await this.pluginManager.loadPlugins(this._pluginsDir);
       await this.client.login(this.config.token);
-      console.log(`[runtime] Restarted in ${Date.now() - t0}ms`);
+      this.logger.info('runtime', `Restarted in ${Date.now() - t0}ms`);
     } catch (error) {
-      console.error('[runtime] Restart failed:', error.message);
+      this.logger.error('runtime', 'Restart failed:', error.message);
       throw error;
     }
   }
 
   async stop() {
-    console.log('[runtime] Shutting down...');
+    this.logger.info('runtime', 'Shutting down...');
     try {
       await this.pluginManager.emitHook('bot_shutdown', { client: this.client });
     } catch {}
@@ -365,7 +371,7 @@ class SpiralRuntime {
     for (const cmd of body) {
       const name = cmd.name || cmd.description?.split(' ')[0];
       if (seen.has(name)) {
-        console.warn(`[runtime] Skipping duplicate slash command: "${name}"`);
+        this.logger.warn('runtime', `Skipping duplicate slash command: "${name}"`);
         continue;
       }
       seen.add(name);
@@ -373,13 +379,15 @@ class SpiralRuntime {
     }
 
     if (deduped.length !== body.length) {
-      console.log(`[runtime] Deduplicated: ${body.length} → ${deduped.length} unique`);
+      this.logger.info('runtime', `Deduplicated: ${body.length} → ${deduped.length} unique`);
     }
 
     const desired = new Map();
     for (const cmd of deduped) {
       desired.set(cmd.name, cmd);
     }
+
+    const log = this.logger;
 
     async function syncCommands(existing) {
       const existingMap = new Map(existing.map(c => [c.name, c]));
@@ -392,7 +400,7 @@ class SpiralRuntime {
             await rest.delete(Routes.applicationCommand(clientId, existingCmd.id));
             deleted++;
           } catch (err) {
-            console.error(`[runtime] Failed to delete stale "${name}":`, err.message);
+            log.error('runtime', `Failed to delete stale "${name}":`, err.message);
           }
         }
       }
@@ -408,7 +416,7 @@ class SpiralRuntime {
             created++;
           }
         } catch (err) {
-          console.error(`[runtime] Failed to ${existingId ? 'update' : 'create'} "${name}":`, err.message);
+          log.error('runtime', `Failed to ${existingId ? 'update' : 'create'} "${name}":`, err.message);
         }
       }
 
@@ -426,7 +434,7 @@ class SpiralRuntime {
             await rest.delete(Routes.applicationGuildCommand(clientId, guildId, existingCmd.id));
             deleted++;
           } catch (err) {
-            console.error(`[runtime] Failed to delete stale "${name}" in guild ${guildId}:`, err.message);
+            log.error('runtime', `Failed to delete stale "${name}" in guild ${guildId}:`, err.message);
           }
         }
       }
@@ -442,7 +450,7 @@ class SpiralRuntime {
             created++;
           }
         } catch (err) {
-          console.error(`[runtime] Failed to ${existingId ? 'update' : 'create'} "${name}" in guild ${guildId}:`, err.message);
+          log.error('runtime', `Failed to ${existingId ? 'update' : 'create'} "${name}" in guild ${guildId}:`, err.message);
         }
       }
 
@@ -451,7 +459,7 @@ class SpiralRuntime {
 
     if (this.config.perGuildSlash) {
       const guilds = options.guilds || [...this.client.guilds.cache.values()];
-      console.log(`[runtime] Syncing ${desired.size} slash commands in ${guilds.length} guild(s)...`);
+      this.logger.info('runtime', `Syncing ${desired.size} slash commands in ${guilds.length} guild(s)...`);
 
       for (const guild of guilds) {
         const guildId = guild.id || guild;
@@ -459,19 +467,19 @@ class SpiralRuntime {
           const existing = await rest.get(Routes.applicationGuildCommands(clientId, guildId));
           const result = await syncGuildCommands(guildId, existing);
           const name = guild.name || guildId;
-          console.log(`[runtime] ${name}: ${result.created} created, ${result.updated} updated, ${result.deleted} removed`);
+          this.logger.info('runtime', `${name}: ${result.created} created, ${result.updated} updated, ${result.deleted} removed`);
         } catch (err) {
-          console.error(`[runtime] Failed to sync guild ${guildId}:`, err.message);
+          this.logger.error('runtime', `Failed to sync guild ${guildId}:`, err.message);
         }
       }
     } else {
-      console.log(`[runtime] Syncing ${desired.size} slash commands globally...`);
+      this.logger.info('runtime', `Syncing ${desired.size} slash commands globally...`);
       try {
         const existing = await rest.get(Routes.applicationCommands(clientId));
         const result = await syncCommands(existing);
-        console.log(`[runtime] Global: ${result.created} created, ${result.updated} updated, ${result.deleted} removed`);
+        this.logger.info('runtime', `Global: ${result.created} created, ${result.updated} updated, ${result.deleted} removed`);
       } catch (err) {
-        console.error('[runtime] Failed to sync global commands:', err.message);
+        this.logger.error('runtime', 'Failed to sync global commands:', err.message);
       }
     }
   }
