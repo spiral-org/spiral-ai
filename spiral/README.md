@@ -5,45 +5,27 @@ Lightweight Discord bot runtime with plugin-only architecture.
 ## Install
 
 ```bash
-npm install -g spiralcord
+npm install spiral-core
 ```
 
 ## Quick Start
 
 ```bash
-# Clone a bot template
-spiral install isam-ahmed0/spinning
-
-# Or create from scratch
+# Setup your bot (creates spiral.json)
 spiral onboard
 
 # Start the bot
 spiral run
 ```
 
-## Commands
+Type `!ping` in your Discord server. See [Getting Started](docs/GETTING_STARTED.md) for the full tutorial.
 
-| Command | Description |
-|---------|-------------|
-| `spiral run` | Start bot with REPL and auto-reload |
-| `spiral run -N` | Start bot without REPL |
-| `spiral dev` | Start with auto-reload only |
-| `spiral test` | Test all plugins |
-| `spiral test --live` | Run live tests with mocks |
-| `spiral market browse` | Browse marketplace |
-| `spiral market install <name>` | Install a plugin |
-| `spiral market rate <name> <1-5>` | Rate a plugin |
-| `spiral market update` | Check for updates |
-| `spiral generate <desc>` | Generate a plugin |
-| `spiral graph` | Show dependency graph |
-| `spiral doctor` | Check bot health |
-| `spiral onboard` | Setup wizard |
+## Documentation
 
-## Plugin Types
-
-- **JavaScript** — `index.js` with `module.exports`
-- **SpiralScript** — `.spi` files with DSL-like syntax
-- **DSL** — `.plugin.dsl` files
+- [Getting Started](docs/GETTING_STARTED.md) — Step-by-step tutorial from zero to running bot
+- [CLI Reference](docs/CLI.md) — All commands and usage
+- [Plugin Development](docs/PLUGINS.md) — Creating JS, SpiralScript, and DSL plugins with examples
+- [API Reference](docs/API.md) — Runtime, database, hooks, config
 
 ## Creating Plugins
 
@@ -55,27 +37,6 @@ spiral generate "economy plugin with balance and daily"
 spm create my-plugin js
 ```
 
-## Plugin Structure
-
-```
-plugins/
-  my-plugin/
-    plugin.json      # Manifest
-    index.js         # JavaScript plugin
-    plugin.spi       # SpiralScript (alternative)
-    config.json      # Plugin config
-    config.schema.json  # Config schema
-```
-
-## SpiralScript Example
-
-```
-COMMAND hello "Say hello"
-  REQUIRES_ARGS 1
-  REPLY "Hello, ${user.name}!"
-END
-```
-
 ## Configuration
 
 Edit `spiral.json`:
@@ -85,7 +46,8 @@ Edit `spiral.json`:
   "token": "YOUR_BOT_TOKEN",
   "name": "My Bot",
   "prefix": "!",
-  "intents": ["Guilds", "GuildMessages", "MessageContent"]
+  "intents": ["Guilds", "GuildMessages", "MessageContent"],
+  "clientId": "YOUR_CLIENT_ID"
 }
 ```
 
