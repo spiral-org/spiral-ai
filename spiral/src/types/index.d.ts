@@ -5,8 +5,10 @@ export interface SpiralConfig {
   intents: string[];
   clientId: string;
   disabledCommands: string[];
+  enabledPlugins?: string[];
   perGuildSlash?: boolean;
   registryUrl?: string;
+  webPort?: number;
 }
 
 export interface SpiralPluginManifest {
@@ -127,4 +129,42 @@ export interface SpiralTester {
       errors: string[];
     };
   }>;
+}
+
+export interface SpmPackage {
+  name: string;
+  version: string;
+  description?: string;
+  author?: string;
+  repo?: string;
+  installs?: number;
+  rating?: number;
+  tags?: string[];
+}
+
+export interface SpiralMarketEntry {
+  name: string;
+  version: string;
+  description: string;
+  author: string;
+  repo: string;
+  url: string;
+  downloads: number;
+  rating: number;
+  stars: number;
+  tags: string[];
+  lastUpdated: string;
+  compatibility: string;
+  commandCount: number;
+  hookCount: number;
+}
+
+export interface GraphNode {
+  name: string;
+  dependencies: string[];
+}
+
+export interface GraphResult {
+  sorted: string[];
+  cycles: string[][];
 }

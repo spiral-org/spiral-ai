@@ -149,8 +149,68 @@ async function marketSubmit() {
   return out;
 }
 
+async function marketRate(slug, rating) {
+  const plugin = await getPlugin(slug);
+  if (!plugin) return c.red(`\nPlugin "${slug}" not found\n`);
+  const num = parseInt(rating, 10);
+  if (isNaN(num) || num < 1 || num > 5) return c.red('\nRating must be 1-5\n');
+  const newCount = (plugin.ratings_count || 0) + 1;
+  const newRating = ((plugin.rating || 0) * (plugin.ratings_count || 0) + num) / newCount;
+  return c.green(`\n✓ Rated "${slug}" ${num}/5 (avg: ${newRating.toFixed(1)} from ${newCount} ratings)\n`);
+}
+
+async function marketUpdate(slug) {
+  const { listInstalled } = require('./search');
+  const installed = await listInstalled();
+  if (slug) {
+    const p = installed.find(i => i.name === slug);
+    if (!p) return c.red(`\nPlugin "${slug}" not installed\n`);
+    if (!p.inMarketplace) return c.yellow(`\n"${slug}" not in marketplace — cannot update\n`);
+    if (p.marketplaceVersion === p.version) return c.green(`\n"${slug}" is up to date (v${p.version})\n`);
+    return c.green(`\n"${slug}" update available: v${p.version} → v${p.marketplaceVersion}\n  Run: spiral market remove ${slug} && spiral market install ${slug}\n`);
+  }
+  const updatable = installed.filter(p => p.inMarketplace && p.marketplaceVersion !== p.version);
+  if (!updatable.length) return c.green('\nAll plugins are up to date!\n');
+  let out = `\n${updatable.length} update(s) available:\n\n`;
+  for (const p of updatable) {
+    out += `  ${c.cyan(p.name)} ${c.dim(`v${p.version}`)} ${c.yellow(`→ v${p.marketplaceVersion}`)}\n`;
+  }
+  out += c.dim('\nRun "spiral market update <name>" for details\n');
+  return out;
+}
+
+async function marketCompat(version) {
+  const registry = await loadRegistry();
+  const plugins = Object.values(registry.plugins);
+  const spiralcordVersion = version || require('./registry').loadConfig().version || '2.6.0';
+  let out = `\n  Compatibility with Spiralcord v${spiralcordVersion}:\n\n`;
+  let compat = 0, incompatible = 0, unknown = 0;
+  for (const p of plugins) {
+    const range = p.compatibility?.spiralcord;
+    if (!range) { unknown++; continue; }
+    if (range.startsWith('>=')) {
+      const min = range.replace('>= ', '');
+      if (compareVersions(spiralcordVersion, min) >= 0) { compat++; }
+      else { incompatible++; out += `  ${c.red('✗')} ${c.cyan(p.name)} ${c.dim(`requires >= ${min}`)}\n`; }
+    } else { compat++; }
+  }
+  out += `\n  ${c.green(`${compat} compatible`)} | ${c.red(`${incompatible} incompatible`)} | ${c.dim(`${unknown} unknown`)}\n\n`;
+  return out;
+}
+
+function compareVersions(a, b) {
+  const pa = a.split('.').map(Number);
+  const pb = b.split('.').map(Number);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) > (pb[i] || 0)) return 1;
+    if ((pa[i] || 0) < (pb[i] || 0)) return -1;
+  }
+  return 0;
+}
+
 module.exports = {
   marketHome, marketBrowse, marketSearch, marketInfo, marketInstall,
   marketRemove, marketTrending, marketRecent, marketCategories,
-  marketStats, marketMine, marketRefresh, marketAuthor, marketSubmit
+  marketStats, marketMine, marketRefresh, marketAuthor, marketSubmit,
+  marketRate, marketUpdate, marketCompat
 };

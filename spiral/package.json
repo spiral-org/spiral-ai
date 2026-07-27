@@ -9,7 +9,10 @@
     "spm": "./spm/bin/spm.js"
   },
   "scripts": {
-    "start": "node bin/spiral.js"
+    "start": "node bin/spiral.js",
+    "test": "node src/test/live.js",
+    "lint": "eslint src/",
+    "typecheck": "tsc --noEmit"
   },
   "keywords": [
     "discord",
@@ -19,11 +22,13 @@
     "spiralcord"
   ],
   "author": "Isam Ahmed",
-  "license": "custom",
+  "license": "UNLICENSED",
   "dependencies": {
     "@clack/prompts": "^1.7.0",
-    "chokidar": "latest",
+    "@discordjs/rest": "^2.4.0",
+    "chokidar": "^4.0.0",
     "commander": "^12.1.0",
+    "discord-api-types": "^0.37.0",
     "discord.js": "^14.16.3",
     "express": "^4.21.0"
   },

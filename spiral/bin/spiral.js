@@ -82,18 +82,29 @@ program
   .description('Update spiralcord to latest version')
   .action(async () => {
     const pkgPath = path.join(SPIRAL_ROOT, 'package.json');
-    const currentVer = require(pkgPath).version;
+    let currentVer = 'unknown';
+    try {
+      currentVer = require(pkgPath).version;
+    } catch {}
     console.log(`Current version: v${currentVer}`);
     console.log('Updating spiralcord...');
 
     try {
       execSync('npm install -g spiralcord@latest', { stdio: 'inherit' });
-      delete require.cache[require.resolve(pkgPath)];
-      const newVer = require(pkgPath).version;
-      if (newVer !== currentVer) {
+      try {
+        const resolved = require.resolve(pkgPath);
+        delete require.cache[resolved];
+      } catch {}
+      let newVer = 'unknown';
+      try {
+        newVer = require(pkgPath).version;
+      } catch {}
+      if (newVer !== currentVer && currentVer !== 'unknown') {
         console.log(`\nUpdated: v${currentVer} → v${newVer}`);
-      } else {
+      } else if (newVer === currentVer) {
         console.log('\nAlready up to date!');
+      } else {
+        console.log('\nUpdate complete!');
       }
     } catch (error) {
       console.error('Failed to update:', error.message);
@@ -822,6 +833,15 @@ program
         case 'author':
           output = await market.marketAuthor(args[0]);
           break;
+        case 'rate':
+          output = await market.marketRate(args[0], args[1]);
+          break;
+        case 'update':
+          output = await market.marketUpdate(args[0]);
+          break;
+        case 'compat':
+          output = await market.marketCompat(args[0]);
+          break;
         case 'submit':
           output = await market.marketSubmit();
           break;
@@ -927,11 +947,18 @@ program
     let issues = 0;
 
     const nodeMajor = parseInt(process.versions.node.split('.')[0], 10);
-    if (nodeMajor >= 16) {
+    if (nodeMajor >= 18) {
       console.log(`\x1b[32m✓\x1b[0m Node.js ${process.version}`);
     } else {
-      console.log(`\x1b[31m✗\x1b[0m Node.js ${process.version} (need >=16)`);
+      console.log(`\x1b[31m✗\x1b[0m Node.js ${process.version} (need >=18)`);
       issues++;
+    }
+
+    try {
+      const npmVer = execSync('npm --version', { encoding: 'utf-8' }).trim();
+      console.log(`\x1b[32m✓\x1b[0m npm ${npmVer}`);
+    } catch {
+      console.log(`\x1b[33m⚠\x1b[0m npm not found`);
     }
 
     const configPath = path.join(process.cwd(), 'spiral.json');
@@ -950,6 +977,9 @@ program
         } else {
           console.log(`\x1b[33m⚠\x1b[0m No intents configured`);
         }
+        if (config.prefix) {
+          console.log(`\x1b[32m✓\x1b[0m Prefix: ${config.prefix}`);
+        }
       } catch (e) {
         console.log(`\x1b[31m✗\x1b[0m spiral.json invalid: ${e.message}`);
         issues++;
@@ -963,12 +993,40 @@ program
     if (fs.existsSync(pluginsDir)) {
       const folders = fs.readdirSync(pluginsDir).filter(f => !f.startsWith('.'));
       console.log(`\x1b[32m✓\x1b[0m ${folders.length} plugin(s) found`);
+
+      for (const folder of folders) {
+        const pluginDir = path.join(pluginsDir, folder);
+        const manifestPath = path.join(pluginDir, 'plugin.json');
+        const indexPath = path.join(pluginDir, 'index.js');
+        const spiPath = path.join(pluginDir, 'plugin.spi');
+        const dslPath = path.join(pluginDir, 'plugin.dsl');
+
+        if (!fs.existsSync(manifestPath)) {
+          console.log(`  \x1b[33m⚠\x1b[0m ${folder}: no plugin.json`);
+        }
+        if (!fs.existsSync(indexPath) && !fs.existsSync(spiPath) && !fs.existsSync(dslPath)) {
+          console.log(`  \x1b[31m✗\x1b[0m ${folder}: no plugin file (index.js, plugin.spi, or plugin.dsl)`);
+          issues++;
+        }
+      }
     } else {
       console.log(`\x1b[33m⚠\x1b[0m No plugins directory`);
     }
 
     const spiralVer = require(path.join(__dirname, '..', 'package.json')).version;
     console.log(`\x1b[32m✓\x1b[0m Spiralcord v${spiralVer}`);
+
+    const dataPath = path.join(process.cwd(), 'data.json');
+    if (fs.existsSync(dataPath)) {
+      try {
+        const data = JSON.parse(fs.readFileSync(dataPath, 'utf-8'));
+        const keys = Object.keys(data).length;
+        console.log(`\x1b[32m✓\x1b[0m Database (${keys} keys)`);
+      } catch {
+        console.log(`\x1b[31m✗\x1b[0m data.json is corrupt`);
+        issues++;
+      }
+    }
 
     console.log('\n' + '─'.repeat(40));
     if (issues === 0) {

@@ -15,7 +15,16 @@ class SpiralDB {
       if (fs.existsSync(this.filePath)) {
         this.data = JSON.parse(fs.readFileSync(this.filePath, 'utf-8'));
       }
-    } catch { this.data = {}; }
+    } catch {
+      const backup = this.filePath + '.backup.' + Date.now();
+      try {
+        if (fs.existsSync(this.filePath)) {
+          fs.copyFileSync(this.filePath, backup);
+          console.warn(`[db] Corrupt data backed up to ${backup}`);
+        }
+      } catch {}
+      this.data = {};
+    }
   }
 
   _save() {
@@ -122,6 +131,12 @@ class SpiralRuntime {
 
     this.client = new Client({ intents: this._resolveIntents() });
     this._bindEvents();
+
+    this._sigintHandler = () => {
+      console.log('\n[runtime] SIGINT received, shutting down...');
+      this.stop().then(() => process.exit(0)).catch(() => process.exit(1));
+    };
+    process.on('SIGINT', this._sigintHandler);
 
     console.log('[runtime] Loading plugins...');
     await this.pluginManager.loadPlugins(this._pluginsDir);
@@ -300,6 +315,10 @@ class SpiralRuntime {
     if (this.client) {
       try { this.client.destroy(); } catch {}
     }
+    if (this._sigintHandler) {
+      process.removeListener('SIGINT', this._sigintHandler);
+      this._sigintHandler = null;
+    }
     if (this._unhandledHandler) {
       process.removeListener('unhandledRejection', this._unhandledHandler);
     }
@@ -349,18 +368,26 @@ class SpiralRuntime {
 
       for (const guild of guilds) {
         const guildId = guild.id || guild;
-        for (let i = 0; i < body.length; i += BATCH_SIZE) {
-          const batch = body.slice(i, i + BATCH_SIZE);
-          await rest.put(Routes.applicationGuildCommands(clientId, guildId), { body: batch });
+        try {
+          for (let i = 0; i < body.length; i += BATCH_SIZE) {
+            const batch = body.slice(i, i + BATCH_SIZE);
+            await rest.put(Routes.applicationGuildCommands(clientId, guildId), { body: batch });
+          }
+          const name = guild.name || guildId;
+          console.log(`[runtime] Registered in ${name}`);
+        } catch (err) {
+          console.error(`[runtime] Failed to register in guild ${guildId}:`, err.message);
         }
-        const name = guild.name || guildId;
-        console.log(`[runtime] Registered in ${name}`);
       }
     } else {
       console.log(`[runtime] Registering ${body.length} slash commands globally...`);
-      for (let i = 0; i < body.length; i += BATCH_SIZE) {
-        const batch = body.slice(i, i + BATCH_SIZE);
-        await rest.put(Routes.applicationCommands(clientId), { body: batch });
+      try {
+        for (let i = 0; i < body.length; i += BATCH_SIZE) {
+          const batch = body.slice(i, i + BATCH_SIZE);
+          await rest.put(Routes.applicationCommands(clientId), { body: batch });
+        }
+      } catch (err) {
+        console.error('[runtime] Failed to register global commands:', err.message);
       }
     }
 

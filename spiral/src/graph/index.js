@@ -75,6 +75,33 @@ function buildGraph(plugins) {
     }
   }
 
+  for (const p of plugins) {
+    const visited = new Set();
+    const stack = [p.name];
+    while (stack.length) {
+      const current = stack.pop();
+      if (visited.has(current)) {
+        if (current !== p.name) {
+          const exists = warnings.find(w =>
+            w.type === 'circular' &&
+            w.plugins.includes(p.name) && w.plugins.includes(current)
+          );
+          if (!exists) {
+            warnings.push({ type: 'circular', plugins: [p.name, current] });
+          }
+        }
+        continue;
+      }
+      visited.add(current);
+      const cp = map[current];
+      if (cp) {
+        for (const dep of cp.dependencies) {
+          if (map[dep] && !visited.has(dep)) stack.push(dep);
+        }
+      }
+    }
+  }
+
   const sorted = topologicalSort(plugins, map);
   sorted.forEach((name, idx) => {
     if (map[name]) map[name].loadOrder = idx;
@@ -85,17 +112,21 @@ function buildGraph(plugins) {
 
 function topologicalSort(plugins, map) {
   const visited = new Set();
+  const visiting = new Set();
   const result = [];
 
   function visit(name) {
     if (visited.has(name)) return;
-    visited.add(name);
+    if (visiting.has(name)) return;
+    visiting.add(name);
     const p = map[name];
     if (p) {
       for (const dep of p.dependencies) {
         if (map[dep]) visit(dep);
       }
     }
+    visiting.delete(name);
+    visited.add(name);
     result.push(name);
   }
 

@@ -224,8 +224,31 @@ async function getStats() {
   };
 }
 
+async function ratePlugin(slug, rating) {
+  const registry = await loadRegistry();
+  const plugin = registry.plugins[slug];
+  if (!plugin) return false;
+  const num = parseInt(rating, 10);
+  if (isNaN(num) || num < 1 || num > 5) return false;
+  const newCount = (plugin.ratings_count || 0) + 1;
+  plugin.rating = ((plugin.rating || 0) * (plugin.ratings_count || 0) + num) / newCount;
+  plugin.ratings_count = newCount;
+  writeCache(registry);
+  return true;
+}
+
+async function updateDownloadCount(slug) {
+  const registry = await loadRegistry();
+  const plugin = registry.plugins[slug];
+  if (!plugin) return false;
+  plugin.downloads = (plugin.downloads || 0) + 1;
+  writeCache(registry);
+  return true;
+}
+
 module.exports = {
   loadRegistry, getPlugin, searchPlugins, getPluginsByCategory,
   getTrending, getFeatured, getRecent, getCategories, getStats,
+  ratePlugin, updateDownloadCount,
   DEFAULT_REGISTRY_URL
 };

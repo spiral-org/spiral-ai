@@ -352,6 +352,37 @@ class LiveTestRunner {
         throw new Error(`Expected db "${test.key}" to be ${test.expected}, got ${val}`);
       }
     }
+    else if (test.assert === 'no_error') {
+      // If we reached here, no error was thrown — pass
+    }
+    else if (test.assert === 'embed_matches') {
+      // Check last reply for embed content
+      const cmd = pluginModule.commands?.[test.command];
+      if (cmd) {
+        const msg = this.createMockMessage(`!${test.command}`);
+        await cmd.execute(msg, test.args ? test.args.split(' ') : [], runtime);
+        if (test.title && !msg._lastReply?.embeds?.some(e => e.data?.title?.includes(test.title))) {
+          throw new Error(`Expected embed title to contain "${test.title}"`);
+        }
+      }
+    }
+    else if (test.assert === 'hook_count') {
+      const count = Object.keys(pluginModule.hooks || {}).length;
+      if (count !== test.expected) {
+        throw new Error(`Expected ${test.expected} hooks, got ${count}`);
+      }
+    }
+    else if (test.assert === 'config_valid') {
+      if (!pluginModule.init) {
+        throw new Error('Plugin has no init function');
+      }
+    }
+    else if (test.assert === 'db_key_exists') {
+      const exists = runtime.db.has(test.key);
+      if (exists !== (test.expected !== false)) {
+        throw new Error(`Expected db key "${test.key}" existence = ${test.expected !== false}, got ${exists}`);
+      }
+    }
   }
 
   checkExpect(expect, runtime) {
