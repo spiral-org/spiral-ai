@@ -6,8 +6,5 @@
       "spiral",
       "spiralbot"
     ]
-  },
-  "dependencies": {
-    "javascript-obfuscator": "^5.5.0"
   }
 }
