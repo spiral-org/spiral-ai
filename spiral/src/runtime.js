@@ -373,41 +373,107 @@ class SpiralRuntime {
     }
 
     if (deduped.length !== body.length) {
-      console.log(`[runtime] Deduplicated: ${body.length} → ${deduped.length} unique slash commands`);
+      console.log(`[runtime] Deduplicated: ${body.length} → ${deduped.length} unique`);
     }
 
-    const BATCH_SIZE = 100;
+    const desired = new Map();
+    for (const cmd of deduped) {
+      desired.set(cmd.name, cmd);
+    }
+
+    async function syncCommands(existing) {
+      const existingMap = new Map(existing.map(c => [c.name, c]));
+
+      let deleted = 0, created = 0, updated = 0;
+
+      for (const [name, existingCmd] of existingMap) {
+        if (!desired.has(name)) {
+          try {
+            await rest.delete(Routes.applicationCommand(clientId, existingCmd.id));
+            deleted++;
+          } catch (err) {
+            console.error(`[runtime] Failed to delete stale "${name}":`, err.message);
+          }
+        }
+      }
+
+      for (const [name, cmd] of desired) {
+        const existingId = existingMap.get(name)?.id;
+        try {
+          if (existingId) {
+            await rest.patch(Routes.applicationCommand(clientId, existingId), { body: cmd });
+            updated++;
+          } else {
+            await rest.post(Routes.applicationCommands(clientId), { body: cmd });
+            created++;
+          }
+        } catch (err) {
+          console.error(`[runtime] Failed to ${existingId ? 'update' : 'create'} "${name}":`, err.message);
+        }
+      }
+
+      return { created, updated, deleted };
+    }
+
+    async function syncGuildCommands(guildId, existing) {
+      const existingMap = new Map(existing.map(c => [c.name, c]));
+
+      let deleted = 0, created = 0, updated = 0;
+
+      for (const [name, existingCmd] of existingMap) {
+        if (!desired.has(name)) {
+          try {
+            await rest.delete(Routes.applicationGuildCommand(clientId, guildId, existingCmd.id));
+            deleted++;
+          } catch (err) {
+            console.error(`[runtime] Failed to delete stale "${name}" in guild ${guildId}:`, err.message);
+          }
+        }
+      }
+
+      for (const [name, cmd] of desired) {
+        const existingId = existingMap.get(name)?.id;
+        try {
+          if (existingId) {
+            await rest.patch(Routes.applicationGuildCommand(clientId, guildId, existingId), { body: cmd });
+            updated++;
+          } else {
+            await rest.post(Routes.applicationGuildCommands(clientId, guildId), { body: cmd });
+            created++;
+          }
+        } catch (err) {
+          console.error(`[runtime] Failed to ${existingId ? 'update' : 'create'} "${name}" in guild ${guildId}:`, err.message);
+        }
+      }
+
+      return { created, updated, deleted };
+    }
 
     if (this.config.perGuildSlash) {
       const guilds = options.guilds || [...this.client.guilds.cache.values()];
-      console.log(`[runtime] Registering ${deduped.length} slash commands in ${guilds.length} guild(s)...`);
+      console.log(`[runtime] Syncing ${desired.size} slash commands in ${guilds.length} guild(s)...`);
 
       for (const guild of guilds) {
         const guildId = guild.id || guild;
         try {
-          for (let i = 0; i < deduped.length; i += BATCH_SIZE) {
-            const batch = deduped.slice(i, i + BATCH_SIZE);
-            await rest.put(Routes.applicationGuildCommands(clientId, guildId), { body: batch });
-          }
+          const existing = await rest.get(Routes.applicationGuildCommands(clientId, guildId));
+          const result = await syncGuildCommands(guildId, existing);
           const name = guild.name || guildId;
-          console.log(`[runtime] Registered in ${name}`);
+          console.log(`[runtime] ${name}: ${result.created} created, ${result.updated} updated, ${result.deleted} removed`);
         } catch (err) {
-          console.error(`[runtime] Failed to register in guild ${guildId}:`, err.message);
+          console.error(`[runtime] Failed to sync guild ${guildId}:`, err.message);
         }
       }
     } else {
-      console.log(`[runtime] Registering ${deduped.length} slash commands globally...`);
+      console.log(`[runtime] Syncing ${desired.size} slash commands globally...`);
       try {
-        for (let i = 0; i < deduped.length; i += BATCH_SIZE) {
-          const batch = deduped.slice(i, i + BATCH_SIZE);
-          await rest.put(Routes.applicationCommands(clientId), { body: batch });
-        }
+        const existing = await rest.get(Routes.applicationCommands(clientId));
+        const result = await syncCommands(existing);
+        console.log(`[runtime] Global: ${result.created} created, ${result.updated} updated, ${result.deleted} removed`);
       } catch (err) {
-        console.error('[runtime] Failed to register global commands:', err.message);
+        console.error('[runtime] Failed to sync global commands:', err.message);
       }
     }
-
-    console.log(`[runtime] Slash commands registered.`);
   }
 }
 
