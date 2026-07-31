@@ -8,6 +8,29 @@ const { execSync, execFileSync } = require('child_process');
 const program = new Command();
 const SPIRAL_ROOT = path.resolve(__dirname, '..');
 
+function getPnpmBin() {
+  const localBin = path.join(SPIRAL_ROOT, 'node_modules', 'pnpm', 'bin', 'pnpm.cjs');
+  if (fs.existsSync(localBin)) return localBin;
+  const pnpmDir = path.join(SPIRAL_ROOT, 'node_modules', '.pnpm');
+  if (fs.existsSync(pnpmDir)) {
+    for (const entry of fs.readdirSync(pnpmDir)) {
+      if (entry.startsWith('pnpm@')) {
+        const bin = path.join(pnpmDir, entry, 'node_modules', 'pnpm', 'bin', 'pnpm.cjs');
+        if (fs.existsSync(bin)) return bin;
+      }
+    }
+  }
+  return 'pnpm';
+}
+
+function pnpmSync(args, opts) {
+  const bin = getPnpmBin();
+  if (bin === 'pnpm') {
+    return execSync(`pnpm ${args.join(' ')}`, opts);
+  }
+  return execFileSync(bin, args, opts);
+}
+
 program
   .name('spiral')
   .description('Spiralcord - Discord Bot Runtime & Maker')
@@ -16,7 +39,7 @@ program
 program
   .command('install <repo>')
   .description('Clone a Spiralcord bot to current directory')
-  .option('--no-install', 'Skip npm install')
+  .option('--no-install', 'Skip pnpm install')
   .action(async (repo, options) => {
     const cwd = process.cwd();
 
@@ -65,9 +88,9 @@ program
     if (options.install !== false) {
       console.log('\nInstalling dependencies...');
       try {
-        execSync('npm install', { cwd, stdio: 'inherit' });
+        pnpmSync(['install'], { cwd, stdio: 'inherit' });
       } catch (error) {
-        console.error('Failed to install dependencies. Run "npm install" manually.');
+        console.error('Failed to install dependencies. Run "pnpm install" manually.');
       }
     }
 
@@ -90,7 +113,7 @@ program
     console.log('Updating spiralcord...');
 
     try {
-      execSync('npm install -g spiralcord@latest', { stdio: 'inherit' });
+      pnpmSync(['install', '-g', 'spiralcord@latest'], { stdio: 'inherit' });
       try {
         const resolved = require.resolve(pkgPath);
         delete require.cache[resolved];
@@ -256,7 +279,7 @@ program
           } catch { return null; }
         })();
         if (!chokidar) {
-          console.error('Error: "spiral run" requires chokidar. Run: npm install chokidar');
+          console.error('Error: "spiral run" requires chokidar. Run: pnpm install chokidar');
           process.exit(1);
         }
 
@@ -638,7 +661,7 @@ program
       } catch { return null; }
     })();
     if (!chokidar) {
-      console.error('Error: "spiral dev" requires chokidar. Run: npm install chokidar');
+      console.error('Error: "spiral dev" requires chokidar. Run: pnpm install chokidar');
       process.exit(1);
     }
 
@@ -1030,10 +1053,10 @@ program
     }
 
     try {
-      const npmVer = execSync('npm --version', { encoding: 'utf-8' }).trim();
-      console.log(`\x1b[32m✓\x1b[0m npm ${npmVer}`);
+      const pnpmVer = execSync('pnpm --version', { encoding: 'utf-8' }).trim();
+      console.log(`\x1b[32m✓\x1b[0m pnpm ${pnpmVer}`);
     } catch {
-      console.log(`\x1b[33m⚠\x1b[0m npm not found`);
+      console.log(`\x1b[33m⚠\x1b[0m pnpm not found`);
     }
 
     const configPath = path.join(process.cwd(), 'spiral.json');

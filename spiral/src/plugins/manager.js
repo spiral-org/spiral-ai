@@ -361,7 +361,6 @@ class SpiralPluginManager extends EventEmitter {
         this.logger.error('manager', `Hook error ${eventName}:`, error.message);
       }
     }
-  }
     return false;
   }
 

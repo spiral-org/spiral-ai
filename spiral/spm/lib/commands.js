@@ -2,6 +2,22 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
+const SPIRAL_ROOT = path.resolve(__dirname, '..', '..');
+function getPnpmBin() {
+  const localBin = path.join(SPIRAL_ROOT, 'node_modules', 'pnpm', 'bin', 'pnpm.cjs');
+  if (fs.existsSync(localBin)) return localBin;
+  const pnpmDir = path.join(SPIRAL_ROOT, 'node_modules', '.pnpm');
+  if (fs.existsSync(pnpmDir)) {
+    for (const entry of fs.readdirSync(pnpmDir)) {
+      if (entry.startsWith('pnpm@')) {
+        const bin = path.join(pnpmDir, entry, 'node_modules', 'pnpm', 'bin', 'pnpm.cjs');
+        if (fs.existsSync(bin)) return bin;
+      }
+    }
+  }
+  return 'pnpm';
+}
+
 const HOME = process.env.HOME || process.env.USERPROFILE;
 const SPIRAL_DIR = path.join(HOME, '.spiralcord');
 const PLUGINS_DIR = path.join(process.cwd(), 'plugins');
@@ -152,7 +168,7 @@ async function installPlugin(source) {
     const pkgPath = path.join(PLUGINS_DIR, name, 'package.json');
     if (fs.existsSync(pkgPath)) {
       output += c.dim('Installing dependencies...\n');
-      execFileSync('npm', ['install', '--production', '--silent'], {
+      execFileSync(getPnpmBin(), ['install', '--production', '--silent'], {
         cwd: path.join(PLUGINS_DIR, name),
         stdio: 'pipe'
       });
