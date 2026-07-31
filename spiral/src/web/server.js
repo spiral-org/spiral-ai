@@ -4,6 +4,7 @@ const session = require('express-session');
 const fs = require('fs');
 const path = require('path');
 const { Logger } = require('../logger');
+const { WebSocketServer } = require('ws');
 
 const DISCORD_API = 'https://discord.com/api/v10';
 
@@ -76,6 +77,7 @@ class SpiralWeb {
     this.repl = this._createRepl();
     this._setupMiddleware();
     this._setupRoutes();
+    this._setupWebSocket();
   }
 
   onReload(fn) {
@@ -144,11 +146,12 @@ class SpiralWeb {
       next();
     });
 
+    this.sessionStore = new FileSessionStore(this._getAuthFile());
     this.app.use(session({
       secret: this.sessionSecret,
       resave: false,
       saveUninitialized: false,
-      store: new FileSessionStore(this._getAuthFile()),
+      store: this.sessionStore,
       cookie: { maxAge: 7 * 24 * 60 * 60 * 1000 }
     }));
 
@@ -715,6 +718,41 @@ class SpiralWeb {
     const localDir = path.join(__dirname, '..', '..', 'public');
     if (fs.existsSync(path.join(localDir, 'index.html'))) return localDir;
     return path.join(process.cwd(), 'public');
+  }
+
+  _setupWebSocket() {
+    this.wss = new WebSocketServer({ noServer: true });
+
+    this.server.on('upgrade', (request, socket, head) => {
+      const url = new URL(request.url, `http://${request.headers.host}`);
+      if (url.pathname !== '/ws/console') { socket.destroy(); return; }
+
+      const cookie = request.headers.cookie || '';
+      const match = cookie.match(/connect\.sid=([^;]+)/);
+      if (!match) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); socket.destroy(); return; }
+
+      let sid = match[1];
+      if (sid.startsWith('s:')) { sid = sid.slice(2); const i = sid.indexOf('.'); if (i !== -1) sid = sid.slice(0, i); }
+
+      const sess = this.sessionStore.sessions[sid];
+      if (!sess || !sess.user) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); socket.destroy(); return; }
+
+      this.wss.handleUpgrade(request, socket, head, (ws) => {
+        this.wss.emit('connection', ws, request);
+      });
+    });
+
+    this.wss.on('connection', (ws) => {
+      if (!this.runtime) { ws.close(1011, 'Bot not running'); return; }
+
+      const { SpiralRepl } = require('../repl');
+      const repl = new SpiralRepl(this.runtime, this.logger);
+
+      repl.onOutput((data) => { if (ws.readyState === 1) ws.send(data); });
+
+      ws.on('message', (data) => { repl.exec(data.toString()); });
+      ws.on('close', () => { repl.close(); });
+    });
   }
 
   start() {

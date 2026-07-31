@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "description": "Web dashboard for Spiralcord (spiral-core)",
   "main": "public/index.html",
-  "files": ["public"],
+  "files": [
+    "public"
+  ],
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -12,8 +14,10 @@
   },
   "dependencies": {
     "@phosphor-icons/vue": "^2.1.0",
+    "@xterm/addon-fit": "^0.11.0",
     "vue": "^3.4.0",
-    "vue-router": "^4.3.0"
+    "vue-router": "^4.3.0",
+    "xterm": "^5.3.0"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^5.0.0",

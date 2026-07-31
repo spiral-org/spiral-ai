@@ -36,7 +36,8 @@
     "express": "^4.21.0",
     "express-session": "^1.18.0",
     "pnpm": "latest",
-    "spiral-web": "latest"
+    "spiral-web": "latest",
+    "ws": "^8.21.1"
   },
   "engines": {
     "node": ">=18.0.0"

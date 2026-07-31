@@ -36,7 +36,7 @@
           <img v-if="user.avatar" :src="avatarUrl" class="user-avatar" />
           <span class="user-name">{{ user.username }}</span>
         </div>
-        <a href="/auth/logout" class="nav-item logout-link">
+        <a v-if="user" href="/auth/logout" class="nav-item logout-link">
           <PhSignOut :size="18" /> Logout
         </a>
       </div>

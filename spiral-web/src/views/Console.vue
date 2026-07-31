@@ -1,7 +1,6 @@
 <template>
   <div>
     <h1 class="page-title">Console</h1>
-
     <div class="card">
       <div class="card-header">
         <div class="card-title">REPL</div>
@@ -9,27 +8,7 @@
           {{ connected ? '● connected' : '○ disconnected' }}
         </span>
       </div>
-
-      <div ref="outputEl" class="console-viewer">
-        <div v-for="(line, i) in lines" :key="i" class="console-line">{{ line }}</div>
-        <div v-if="lines.length === 0" class="text-dim">Waiting for input...</div>
-      </div>
-
-      <div class="console-input-row">
-        <span class="console-prompt">spiral&gt;</span>
-        <input
-          ref="inputEl"
-          v-model="input"
-          class="console-input"
-          placeholder="Type JS (runtime, client, db, manager, config) or .commands"
-          spellcheck="false"
-          autocomplete="off"
-          @keydown.enter.prevent="submit"
-          @keydown.up.prevent="historyPrev"
-          @keydown.down.prevent="historyNext"
-        />
-      </div>
-
+      <div ref="terminalEl" class="terminal-container"></div>
       <div class="console-hint">
         Try <code>.status</code>, <code>.plugins</code>, <code>.install user/repo</code>, or JS like <code>runtime.config.prefix</code>
       </div>
@@ -38,135 +17,81 @@
 </template>
 
 <script>
-import api from '../api.js'
+import { Terminal } from 'xterm'
+import { FitAddon } from '@xterm/addon-fit'
+import 'xterm/css/xterm.css'
 
 export default {
   data() {
-    return {
-      input: '',
-      buffer: '',
-      history: [],
-      historyIndex: -1,
-      connected: false,
-      es: null
-    }
-  },
-  computed: {
-    lines() {
-      return this.buffer.split('\n')
-    }
+    return { connected: false, ws: null, term: null, fitAddon: null }
   },
   methods: {
-    append(text) {
-      this.buffer += text
-      this.$nextTick(() => {
-        const el = this.$refs.outputEl
-        if (el) el.scrollTop = el.scrollHeight
-      })
-    },
-    async submit() {
-      const code = this.input
-      if (!code.trim()) return
-      this.history.push(code)
-      this.historyIndex = -1
-      this.input = ''
-      this.append(`\nspiral> ${code}\n`)
-      try {
-        await api.post('/api/console/exec', { code })
-      } catch (e) {
-        this.append(`Error: ${e.message}\n`)
+    connect() {
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
+      this.ws = new WebSocket(`${proto}//${location.host}/ws/console`)
+
+      this.ws.onopen = () => {
+        this.connected = true
+        this.fitAddon.fit()
+        this.ws.send(JSON.stringify({ type: 'resize', cols: this.term.cols, rows: this.term.rows }))
       }
-      this.$nextTick(() => this.$refs.inputEl && this.$refs.inputEl.focus())
-    },
-    historyPrev() {
-      if (this.history.length === 0) return
-      if (this.historyIndex === -1) this.historyIndex = this.history.length - 1
-      else if (this.historyIndex > 0) this.historyIndex--
-      this.input = this.history[this.historyIndex]
-    },
-    historyNext() {
-      if (this.historyIndex === -1) return
-      this.historyIndex++
-      this.input = this.historyIndex >= this.history.length ? '' : this.history[this.historyIndex]
+
+      this.ws.onmessage = (e) => { this.term.write(e.data) }
+
+      this.ws.onclose = () => {
+        this.connected = false
+        setTimeout(() => this.connect(), 2000)
+      }
+
+      this.ws.onerror = () => {}
+
+      this.term.onData((data) => {
+        if (this.ws && this.ws.readyState === 1) this.ws.send(data)
+      })
+
+      this.term.onResize(({ cols, rows }) => {
+        if (this.ws && this.ws.readyState === 1) {
+          this.ws.send(JSON.stringify({ type: 'resize', cols, rows }))
+        }
+      })
     }
   },
   mounted() {
-    this.append('Spiral Console — type JavaScript with access to runtime, client, db, manager, config.\nUse .commands for plugin/status commands.\n')
-    this.es = new EventSource('/api/console/stream')
-    this.es.onopen = () => { this.connected = true }
-    this.es.onmessage = (e) => {
-      try {
-        const data = JSON.parse(e.data)
-        if (data.output) this.append(data.output)
-      } catch {}
-    }
-    this.es.onerror = () => { this.connected = false }
-    this.$nextTick(() => this.$refs.inputEl && this.$refs.inputEl.focus())
+    this.term = new Terminal({ cursorBlink: true, fontSize: 13, fontFamily: "'SF Mono', 'Fira Code', 'Consolas', monospace", theme: { background: '#1e1e1e', foreground: '#d4d4d4', cursor: '#d4d4d4' } })
+    this.fitAddon = new FitAddon()
+    this.term.loadAddon(this.fitAddon)
+    this.term.open(this.$refs.terminalEl)
+    this.fitAddon.fit()
+    this.connect()
+
+    window.addEventListener('resize', () => this.fitAddon && this.fitAddon.fit())
   },
   beforeUnmount() {
-    if (this.es) this.es.close()
+    if (this.ws) this.ws.close()
+    if (this.term) this.term.dispose()
   }
 }
 </script>
 
 <style scoped>
-.console-viewer {
-  background: #1e1e1e;
-  color: #d4d4d4;
-  border-radius: var(--radius);
-  padding: 16px;
-  font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
-  font-size: 12px;
-  line-height: 1.6;
-  max-height: 480px;
-  min-height: 200px;
-  overflow-y: auto;
-  white-space: pre-wrap;
-  word-break: break-all;
-  margin-bottom: 8px;
-}
-
-.console-line { padding: 0; }
-
-.console-input-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.terminal-container {
   background: #1e1e1e;
   border-radius: var(--radius);
-  padding: 0 12px;
+  padding: 8px;
+  min-height: 300px;
+  max-height: 600px;
 }
-
-.console-prompt {
-  color: #6a9955;
-  font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
-  font-size: 12px;
-}
-
-.console-input {
-  flex: 1;
-  background: transparent;
-  border: none;
-  outline: none;
-  color: #d4d4d4;
-  font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
-  font-size: 12px;
-  padding: 10px 0;
-}
-
 .console-hint {
   margin-top: 8px;
   font-size: 12px;
   color: var(--text-dim);
 }
-
 .console-hint code {
   background: var(--bg);
   padding: 1px 5px;
   border-radius: 3px;
   font-size: 11px;
 }
-
 .conn-on { color: var(--success); }
 .conn-off { color: var(--danger); }
 </style>
