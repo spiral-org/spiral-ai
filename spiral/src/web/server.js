@@ -446,11 +446,11 @@ class SpiralWeb {
     });
 
     // Static assets from Vue build
-    this.app.use(express.static(path.join(__dirname, '..', '..', 'public')));
+    this.app.use(express.static(path.join(process.cwd(), 'public')));
 
     // SPA fallback
     this.app.get('*', (req, res) => {
-      const indexPath = path.join(__dirname, '..', '..', 'public', 'index.html');
+      const indexPath = path.join(process.cwd(), 'public', 'index.html');
       if (fs.existsSync(indexPath)) {
         res.sendFile(indexPath);
       } else {
