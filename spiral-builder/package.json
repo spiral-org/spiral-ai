@@ -10,18 +10,19 @@
     "server/",
     "src/",
     "public/",
+    ".next/",
     "next.config.mjs",
     "tsconfig.json",
     "tailwind.config.ts",
-    "postcss.config.js",
-    ".next/standalone/"
+    "postcss.config.js"
   ],
   "scripts": {
     "dev": "next dev -p 3002",
     "build": "next build",
     "start": "next start -p 3002",
     "lint": "next lint",
-    "server": "node server/index.js"
+    "server": "node server/index.js",
+    "prepublishOnly": "npm run build"
   },
   "dependencies": {
     "@codemirror/lang-json": "^6.0.1",
