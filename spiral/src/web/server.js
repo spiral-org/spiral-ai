@@ -7,22 +7,99 @@ const { Logger } = require('../logger');
 
 const DISCORD_API = 'https://discord.com/api/v10';
 
+class FileSessionStore extends session.Store {
+  constructor(file) {
+    super();
+    this.file = file;
+    this.sessions = {};
+    this._load();
+  }
+
+  _load() {
+    try {
+      if (fs.existsSync(this.file)) {
+        this.sessions = JSON.parse(fs.readFileSync(this.file, 'utf-8'));
+      }
+    } catch {
+      this.sessions = {};
+    }
+  }
+
+  _save() {
+    try {
+      const dir = path.dirname(this.file);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(this.file, JSON.stringify(this.sessions, null, 2));
+    } catch {}
+  }
+
+  get(sid, cb) {
+    cb(null, this.sessions[sid] || null);
+  }
+
+  set(sid, sess, cb) {
+    this.sessions[sid] = sess;
+    this._save();
+    if (cb) cb(null);
+  }
+
+  destroy(sid, cb) {
+    delete this.sessions[sid];
+    this._save();
+    if (cb) cb(null);
+  }
+
+  touch(sid, sess, cb) {
+    if (cb) cb(null);
+  }
+}
+
 class SpiralWeb {
   constructor(runtime, config = {}) {
     this.runtime = runtime;
+    this.config = config || {};
     this.logger = runtime?.logger?.child('web') || new Logger({ level: 'info' });
     this.app = express();
     this.server = http.createServer(this.app);
-    this.port = config.port || process.env.PORT || 3000;
+    this.port = this.config.web?.port || process.env.PORT || 3000;
 
-    this.clientId = config.clientId || process.env.DISCORD_CLIENT_ID || '';
-    this.clientSecret = config.clientSecret || process.env.DISCORD_CLIENT_SECRET || '';
-    this.sessionSecret = config.sessionSecret || process.env.SESSION_SECRET || 'spiral-default-secret';
-    this.callbackUrl = config.callbackUrl || `http://localhost:${this.port}/auth/callback`;
+    this.clientId = this.config.clientId || process.env.DISCORD_CLIENT_ID || '';
+    this.clientSecret = this.config.web?.clientSecret || process.env.DISCORD_CLIENT_SECRET || '';
+    this.sessionSecret = this.config.web?.sessionSecret || process.env.SESSION_SECRET || 'spiral-default-secret';
+    this.callbackUrl = this.config.web?.callbackUrl || `http://localhost:${this.port}/auth/callback`;
 
     this._sanitizeCache = new Map();
+    this._reloading = false;
+    this.repl = null;
+    this._reloadListeners = [];
+
+    this.repl = this._createRepl();
     this._setupMiddleware();
     this._setupRoutes();
+  }
+
+  onReload(fn) {
+    if (typeof fn === 'function') this._reloadListeners.push(fn);
+  }
+
+  _createRepl() {
+    if (!this.runtime) return null;
+    try {
+      const { SpiralRepl } = require('../repl');
+      return new SpiralRepl(this.runtime, this.logger);
+    } catch (error) {
+      this.logger.warn('web', 'Console not available:', error.message);
+      return null;
+    }
+  }
+
+  _getOwnerId() {
+    if (this.config.ownerId) return this.config.ownerId;
+    try {
+      return this.runtime?.client?.application?.owner?.id || null;
+    } catch {
+      return null;
+    }
   }
 
   _sanitizeName(name) {
@@ -53,6 +130,10 @@ class SpiralWeb {
     fs.writeFileSync(this._getConfigPath(), JSON.stringify(config, null, 2));
   }
 
+  _getAuthFile() {
+    return path.join(process.cwd(), 'web-auth.json');
+  }
+
   _setupMiddleware() {
     this.app.use(express.json({ limit: '1mb' }));
 
@@ -67,6 +148,7 @@ class SpiralWeb {
       secret: this.sessionSecret,
       resave: false,
       saveUninitialized: false,
+      store: new FileSessionStore(this._getAuthFile()),
       cookie: { maxAge: 7 * 24 * 60 * 60 * 1000 }
     }));
 
@@ -120,6 +202,13 @@ class SpiralWeb {
           headers: { Authorization: `Bearer ${tokenData.access_token}` }
         });
         const user = await userRes.json();
+        if (!user.id) throw new Error('Failed to fetch user');
+
+        const ownerId = this._getOwnerId();
+        if (ownerId && user.id !== ownerId) {
+          this.logger.warn('web', `Login blocked for non-owner ${user.username} (${user.id})`);
+          return res.redirect('/?error=not_owner');
+        }
 
         const guildsRes = await fetch(`${DISCORD_API}/users/@me/guilds`, {
           headers: { Authorization: `Bearer ${tokenData.access_token}` }
@@ -144,6 +233,9 @@ class SpiralWeb {
       if (!req.user) return res.json({ user: null });
       res.json({ user: req.user });
     });
+
+    // All other /api routes require authentication
+    this.app.use('/api', (req, res, next) => this._requireAuth(req, res, next));
 
     // Bot status
     this.app.get('/api/stats', (req, res) => {
@@ -170,10 +262,47 @@ class SpiralWeb {
       res.json({ running, uptime, guildCount, pluginCount, botName, botId });
     });
 
-    this.app.post('/api/restart', (req, res) => {
-      this.logger.info('web', 'Bot restart requested via dashboard');
+    this.app.post('/api/reload', async (req, res) => {
+      try {
+        if (!this.runtime) {
+          return res.status(400).json({ error: 'No bot runtime running in this process. Use "spiral run" and reload from the terminal.' });
+        }
+        await this._reload();
+        res.json({ ok: true });
+      } catch (error) {
+        res.status(500).json({ error: this._sanitizeError(error) });
+      }
+    });
+
+    // Console (uses the same REPL as the terminal)
+    this.app.get('/api/console/stream', (req, res) => {
+      if (!this.repl) {
+        return res.status(400).json({ error: 'Console not available (bot not running).' });
+      }
+      res.setHeader('Content-Type', 'text/event-stream');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Connection', 'keep-alive');
+      res.flushHeaders();
+
+      const send = (data) => {
+        if (res.writableEnded) return;
+        res.write(`data: ${JSON.stringify({ output: data })}\n\n`);
+      };
+
+      const off = this.repl.onOutput(send);
+      req.on('close', () => off());
+    });
+
+    this.app.post('/api/console/exec', (req, res) => {
+      if (!this.repl) {
+        return res.status(400).json({ error: 'Console not available (bot not running).' });
+      }
+      const { code } = req.body;
+      if (typeof code !== 'string' || !code.trim()) {
+        return res.status(400).json({ error: 'code is required' });
+      }
+      this.repl.exec(code);
       res.json({ ok: true });
-      setTimeout(() => process.exit(0), 500);
     });
 
     // Config
@@ -299,6 +428,24 @@ class SpiralWeb {
       }
     });
 
+    this.app.post('/api/plugins/install', async (req, res) => {
+      try {
+        const { source } = req.body;
+        if (typeof source !== 'string' || !source.trim()) {
+          return res.status(400).json({ error: 'source is required (user/repo or GitHub URL)' });
+        }
+        const spm = require('../../spm/lib/commands');
+        const result = await spm.installPlugin(source.trim());
+        const message = String(result.message || '')
+          .replace(/\x1b\[[0-9;]*m/g, '')
+          .replace(/\n{3,}/g, '\n\n')
+          .trim();
+        res.json({ ok: result.success, message });
+      } catch (error) {
+        res.status(500).json({ error: this._sanitizeError(error) });
+      }
+    });
+
     this.app.get('/api/plugins/:name/config', (req, res) => {
       try {
         const name = this._sanitizeName(req.params.name);
@@ -395,12 +542,65 @@ class SpiralWeb {
       }
     });
 
+    // Plugin Market — available plugins from registry
+    this.app.get('/api/market', async (req, res) => {
+      try {
+        const registry = require('../../spm/lib/registry');
+        const commands = require('../../spm/lib/commands');
+
+        const reg = await registry.loadRegistry();
+        const installed = commands.getInstalledPlugins();
+
+        const plugins = Object.entries(reg).map(([name, url]) => {
+          const isInstalled = installed.includes(name);
+          const info = isInstalled ? commands.getPluginInfo(path.join(commands.PLUGINS_DIR, name)) : null;
+          return { name, url, installed: isInstalled, ...(info || {}) };
+        });
+
+        res.json({ plugins });
+      } catch (error) {
+        res.status(500).json({ error: this._sanitizeError(error) });
+      }
+    });
+
+    this.app.post('/api/market/install', async (req, res) => {
+      try {
+        const { slug } = req.body;
+        if (typeof slug !== 'string' || !slug.trim()) {
+          return res.status(400).json({ error: 'slug is required' });
+        }
+        const commands = require('../../spm/lib/commands');
+        const result = await commands.installPlugin(slug.trim());
+        const message = String(result.message || '')
+          .replace(/\x1b\[[0-9;]*m/g, '')
+          .replace(/\n{3,}/g, '\n\n')
+          .trim();
+        res.json({ ok: result.success, message });
+      } catch (error) {
+        res.status(500).json({ error: this._sanitizeError(error) });
+      }
+    });
+
+    this.app.post('/api/market/remove', async (req, res) => {
+      try {
+        const { slug } = req.body;
+        if (typeof slug !== 'string' || !slug.trim()) {
+          return res.status(400).json({ error: 'slug is required' });
+        }
+        const commands = require('../../spm/lib/commands');
+        const result = await commands.removePlugin(slug.trim());
+        const message = String(result.message || '')
+          .replace(/\x1b\[[0-9;]*m/g, '')
+          .replace(/\n{3,}/g, '\n\n')
+          .trim();
+        res.json({ ok: result.success, message });
+      } catch (error) {
+        res.status(500).json({ error: this._sanitizeError(error) });
+      }
+    });
+
     // Guilds
     this.app.get('/api/guilds', (req, res) => {
-      if (!req.session?.guilds) {
-        return res.json({ guilds: [] });
-      }
-
       const botGuilds = new Set();
       if (this.runtime?.client?.guilds) {
         for (const [, g] of this.runtime.client.guilds.cache) {
@@ -408,18 +608,21 @@ class SpiralWeb {
         }
       }
 
-      const guilds = req.session.guilds
-        .filter(g => botGuilds.has(g.id))
-        .map(g => ({
-          id: g.id,
-          name: g.name,
-          icon: g.icon,
-          owner: g.owner,
-          permissions: g.permissions,
-          memberCount: g.approximate_member_count || 0
-        }));
+      const guilds = (req.session?.guilds || []).map(g => ({
+        id: g.id,
+        name: g.name,
+        icon: g.icon,
+        owner: g.owner,
+        permissions: g.permissions,
+        memberCount: g.approximate_member_count || 0,
+        botPresent: botGuilds.has(g.id)
+      }));
 
-      res.json({ guilds });
+      const inviteUrl = this.clientId
+        ? `https://discord.com/oauth2/authorize?client_id=${this.clientId}&scope=bot&permissions=8`
+        : null;
+
+      res.json({ guilds, inviteUrl });
     });
 
     // Logs
@@ -459,6 +662,47 @@ class SpiralWeb {
     });
   }
 
+  async _reload() {
+    if (this._reloading) throw new Error('A reload is already in progress');
+    this._reloading = true;
+    try {
+      this.logger.info('web', 'Bot reload requested via dashboard');
+      const oldRuntime = this.runtime;
+      if (oldRuntime) {
+        try { await oldRuntime.stop(); } catch {}
+      }
+
+      this._clearSpiralCache();
+
+      const freshConfig = this._readConfig();
+      if (freshConfig && typeof freshConfig === 'object') this.config = freshConfig;
+
+      const SpiralRuntime = require('../runtime');
+      const runtime = new SpiralRuntime(this.config);
+      await runtime.start();
+      this.runtime = runtime;
+
+      if (this.repl) {
+        this.repl.updateRuntime(runtime);
+      }
+      for (const fn of this._reloadListeners) {
+        try { fn(runtime); } catch {}
+      }
+      this.logger.info('web', 'Bot reloaded successfully');
+    } finally {
+      this._reloading = false;
+    }
+  }
+
+  _clearSpiralCache() {
+    const spiralRoot = path.resolve(__dirname, '..', '..');
+    for (const key of Object.keys(require.cache)) {
+      if (key.startsWith(spiralRoot + path.sep) && !key.includes('node_modules')) {
+        delete require.cache[key];
+      }
+    }
+  }
+
   _resolvePublicDir() {
     try {
       const spiralWebPkg = require.resolve('spiral-web/package.json');
@@ -488,6 +732,9 @@ class SpiralWeb {
   }
 
   stop(callback) {
+    if (this.repl) {
+      try { this.repl.close(); } catch {}
+    }
     this.server.close(callback);
   }
 }

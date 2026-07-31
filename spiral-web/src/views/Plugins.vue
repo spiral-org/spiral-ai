@@ -4,6 +4,27 @@
 
     <div class="btn-group mb-16">
       <button class="btn btn-primary" @click="showCreate = true">New Plugin</button>
+      <button class="btn btn-secondary" @click="showInstall = !showInstall">Install Plugin</button>
+    </div>
+
+    <div v-if="showInstall" class="card">
+      <h3 class="card-title mb-8">Install Plugin (spm install)</h3>
+      <div class="form-group">
+        <label class="form-label">Source</label>
+        <input
+          v-model="installSource"
+          class="form-input"
+          placeholder="user/repo or https://github.com/user/repo"
+          @keydown.enter.prevent="installPlugin"
+        />
+      </div>
+      <div class="btn-group">
+        <button class="btn btn-primary" :disabled="installing" @click="installPlugin">
+          {{ installing ? 'Installing...' : 'Install' }}
+        </button>
+        <button class="btn btn-secondary" @click="showInstall = false">Cancel</button>
+      </div>
+      <div v-if="installMsg" class="install-msg" :class="installOk ? 'msg-ok' : 'msg-err'">{{ installMsg }}</div>
     </div>
 
     <div v-if="showCreate" class="card">
@@ -62,8 +83,13 @@ export default {
       plugins: [],
       loading: true,
       showCreate: false,
+      showInstall: false,
       newName: '',
-      newType: 'js'
+      newType: 'js',
+      installSource: '',
+      installing: false,
+      installMsg: '',
+      installOk: false
     }
   },
   methods: {
@@ -73,6 +99,22 @@ export default {
       this.showCreate = false
       this.newName = ''
       this.plugins = await api.get('/api/plugins')
+    },
+    async installPlugin() {
+      if (!this.installSource.trim()) return
+      this.installing = true
+      this.installMsg = ''
+      try {
+        const res = await api.post('/api/plugins/install', { source: this.installSource.trim() })
+        this.installOk = res.ok === true
+        this.installMsg = res.message || (res.ok ? 'Plugin installed' : 'Failed to install plugin')
+        this.installSource = ''
+        this.plugins = await api.get('/api/plugins')
+      } catch (e) {
+        this.installOk = false
+        this.installMsg = 'Error: ' + e.message
+      }
+      this.installing = false
     }
   },
   async mounted() {
@@ -81,3 +123,14 @@ export default {
   }
 }
 </script>
+
+<style scoped>
+.install-msg {
+  margin-top: 12px;
+  font-size: 13px;
+  white-space: pre-wrap;
+  font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+}
+.msg-ok { color: var(--success); }
+.msg-err { color: var(--danger); }
+</style>

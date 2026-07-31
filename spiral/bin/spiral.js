@@ -145,6 +145,7 @@ async function loadConfig() {
       prefix: '!',
       intents: ['Guilds', 'GuildMessages', 'MessageContent'],
       clientId: '',
+      ownerId: '',
       disabledCommands: [],
       logging: {
         level: 'info',
@@ -235,11 +236,12 @@ function startWebServer(runtime, config) {
   const webConfig = config.web || {};
   const port = parseInt(webConfig.port, 10) || 3000;
   const web = new SpiralWeb(runtime, {
-    port,
-    clientId: config.clientId || '',
-    clientSecret: webConfig.clientSecret || '',
-    sessionSecret: webConfig.sessionSecret || 'spiral-session-secret',
-    callbackUrl: webConfig.callbackUrl || `http://localhost:${port}/auth/callback`
+    ...config,
+    web: {
+      ...webConfig,
+      port,
+      callbackUrl: webConfig.callbackUrl || `http://localhost:${port}/auth/callback`
+    }
   });
   web.start();
   return web;
@@ -297,6 +299,13 @@ program
             stopWebServer(web);
             runtime = await startBot(cfg);
             web = startWebServer(runtime, cfg);
+            if (web && web.onReload) {
+              web.onReload((newRuntime) => {
+                runtime = newRuntime;
+                if (r) { try { r.close(); } catch {} }
+                startRepl();
+              });
+            }
           } catch (err) {
             console.error('Failed to start bot:', err.message);
             return;
@@ -676,6 +685,11 @@ program
       stopWebServer(web);
       runtime = await startBot(config);
       web = startWebServer(runtime, config);
+      if (web && web.onReload) {
+        web.onReload((newRuntime) => {
+          runtime = newRuntime;
+        });
+      }
       console.log('Dev mode active — watching for changes. Press Ctrl+C to stop.');
     }
 

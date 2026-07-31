@@ -382,102 +382,83 @@ class SpiralRuntime {
       this.logger.info('runtime', `Deduplicated: ${body.length} → ${deduped.length} unique`);
     }
 
-    const desired = new Map();
-    for (const cmd of deduped) {
-      desired.set(cmd.name, cmd);
-    }
-
     const log = this.logger;
 
-    async function syncCommands(existing) {
-      const existingMap = new Map(existing.map(c => [c.name, c]));
-
-      let deleted = 0, created = 0, updated = 0;
-
-      for (const [name, existingCmd] of existingMap) {
-        if (!desired.has(name)) {
-          try {
-            await rest.delete(Routes.applicationCommand(clientId, existingCmd.id));
-            deleted++;
-          } catch (err) {
-            log.error('runtime', `Failed to delete stale "${name}":`, err.message);
-          }
-        }
-      }
-
-      for (const [name, cmd] of desired) {
-        const existingId = existingMap.get(name)?.id;
+    async function deleteAllCommands(existing) {
+      let deleted = 0;
+      for (const existingCmd of existing) {
         try {
-          if (existingId) {
-            await rest.patch(Routes.applicationCommand(clientId, existingId), { body: cmd });
-            updated++;
-          } else {
-            await rest.post(Routes.applicationCommands(clientId), { body: cmd });
-            created++;
-          }
+          await rest.delete(Routes.applicationCommand(clientId, existingCmd.id));
+          deleted++;
         } catch (err) {
-          log.error('runtime', `Failed to ${existingId ? 'update' : 'create'} "${name}":`, err.message);
+          log.error('runtime', `Failed to delete "${existingCmd.name}":`, err.message);
         }
       }
-
-      return { created, updated, deleted };
+      return deleted;
     }
 
-    async function syncGuildCommands(guildId, existing) {
-      const existingMap = new Map(existing.map(c => [c.name, c]));
-
-      let deleted = 0, created = 0, updated = 0;
-
-      for (const [name, existingCmd] of existingMap) {
-        if (!desired.has(name)) {
-          try {
-            await rest.delete(Routes.applicationGuildCommand(clientId, guildId, existingCmd.id));
-            deleted++;
-          } catch (err) {
-            log.error('runtime', `Failed to delete stale "${name}" in guild ${guildId}:`, err.message);
-          }
-        }
-      }
-
-      for (const [name, cmd] of desired) {
-        const existingId = existingMap.get(name)?.id;
+    async function createAllCommands() {
+      let created = 0;
+      for (const cmd of deduped) {
         try {
-          if (existingId) {
-            await rest.patch(Routes.applicationGuildCommand(clientId, guildId, existingId), { body: cmd });
-            updated++;
-          } else {
-            await rest.post(Routes.applicationGuildCommands(clientId, guildId), { body: cmd });
-            created++;
-          }
+          await rest.post(Routes.applicationCommands(clientId), { body: cmd });
+          created++;
         } catch (err) {
-          log.error('runtime', `Failed to ${existingId ? 'update' : 'create'} "${name}" in guild ${guildId}:`, err.message);
+          log.error('runtime', `Failed to create "${cmd.name}":`, err.message);
         }
       }
+      return created;
+    }
 
-      return { created, updated, deleted };
+    async function deleteAllGuildCommands(guildId, existing) {
+      let deleted = 0;
+      for (const existingCmd of existing) {
+        try {
+          await rest.delete(Routes.applicationGuildCommand(clientId, guildId, existingCmd.id));
+          deleted++;
+        } catch (err) {
+          log.error('runtime', `Failed to delete "${existingCmd.name}" in guild ${guildId}:`, err.message);
+        }
+      }
+      return deleted;
+    }
+
+    async function createAllGuildCommands(guildId) {
+      let created = 0;
+      for (const cmd of deduped) {
+        try {
+          await rest.post(Routes.applicationGuildCommands(clientId, guildId), { body: cmd });
+          created++;
+        } catch (err) {
+          log.error('runtime', `Failed to create "${cmd.name}" in guild ${guildId}:`, err.message);
+        }
+      }
+      return created;
     }
 
     if (this.config.perGuildSlash) {
       const guilds = options.guilds || [...this.client.guilds.cache.values()];
-      this.logger.info('runtime', `Syncing ${desired.size} slash commands in ${guilds.length} guild(s)...`);
+      this.logger.info('runtime', `Registering ${deduped.length} slash commands in ${guilds.length} guild(s) (delete all, then create)...`);
 
       for (const guild of guilds) {
         const guildId = guild.id || guild;
         try {
           const existing = await rest.get(Routes.applicationGuildCommands(clientId, guildId));
-          const result = await syncGuildCommands(guildId, existing);
+          const deleted = await deleteAllGuildCommands(guildId, existing);
+          const created = await createAllGuildCommands(guildId);
           const name = guild.name || guildId;
-          this.logger.info('runtime', `${name}: ${result.created} created, ${result.updated} updated, ${result.deleted} removed`);
+          this.logger.info('runtime', `${name}: deleted ${deleted}, created ${created}`);
         } catch (err) {
           this.logger.error('runtime', `Failed to sync guild ${guildId}:`, err.message);
         }
       }
     } else {
-      this.logger.info('runtime', `Syncing ${desired.size} slash commands globally...`);
+      this.logger.info('runtime', `Registering ${deduped.length} slash commands globally (delete all, then create)...`);
       try {
         const existing = await rest.get(Routes.applicationCommands(clientId));
-        const result = await syncCommands(existing);
-        this.logger.info('runtime', `Global: ${result.created} created, ${result.updated} updated, ${result.deleted} removed`);
+        const deleted = await deleteAllCommands(existing);
+        const created = await createAllCommands();
+        this.logger.info('runtime', `Global: deleted ${deleted}, created ${created}`);
       } catch (err) {
         this.logger.error('runtime', 'Failed to sync global commands:', err.message);
       }

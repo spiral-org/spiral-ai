@@ -49,10 +49,15 @@
           <h2 class="card-title">Quick Actions</h2>
         </div>
         <div class="btn-group">
-          <button class="btn btn-primary" @click="restartBot">Restart Bot</button>
+          <button class="btn btn-primary" :disabled="reloading" @click="reloadBot">
+            {{ reloading ? 'Reloading...' : 'Reload Bot' }}
+          </button>
           <router-link to="/plugins" class="btn btn-secondary">Manage Plugins</router-link>
           <router-link to="/logs" class="btn btn-secondary">View Logs</router-link>
+          <router-link to="/console" class="btn btn-secondary">Open Console</router-link>
         </div>
+        <div v-if="reloadMsg" class="reload-msg" :class="reloadOk ? 'msg-ok' : 'msg-err'">{{ reloadMsg }}</div>
+        <div class="text-sm text-dim mt-8">Reload hot-reloads the bot (stop, clear cache, restart) without exiting the process.</div>
       </div>
     </template>
   </div>
@@ -63,12 +68,22 @@ import api from '../api.js'
 
 export default {
   data() {
-    return { stats: {}, loading: true }
+    return { stats: {}, loading: true, reloading: false, reloadMsg: '', reloadOk: false }
   },
   methods: {
-    async restartBot() {
-      await api.post('/api/restart')
-      alert('Restarting...')
+    async reloadBot() {
+      this.reloading = true
+      this.reloadMsg = ''
+      try {
+        await api.post('/api/reload')
+        this.reloadOk = true
+        this.reloadMsg = 'Bot reloaded successfully'
+        this.stats = await api.get('/api/stats')
+      } catch (e) {
+        this.reloadOk = false
+        this.reloadMsg = 'Reload failed: ' + e.message
+      }
+      this.reloading = false
     }
   },
   async mounted() {
@@ -81,3 +96,9 @@ export default {
   }
 }
 </script>
+
+<style scoped>
+.reload-msg { margin-top: 12px; font-size: 13px; }
+.msg-ok { color: var(--success); }
+.msg-err { color: var(--danger); }
+</style>

@@ -18,11 +18,17 @@
         <router-link to="/plugins" class="nav-item" active-class="active">
           <PhPuzzlePiece :size="18" /> Plugins
         </router-link>
+        <router-link to="/plugins/market" class="nav-item" active-class="active">
+          <PhStorefront :size="18" /> Market
+        </router-link>
         <router-link to="/servers" class="nav-item" active-class="active">
           <PhHouseLine :size="18" /> Servers
         </router-link>
         <router-link to="/logs" class="nav-item" active-class="active">
           <PhList :size="18" /> Logs
+        </router-link>
+        <router-link to="/console" class="nav-item" active-class="active">
+          <PhTerminal :size="18" /> Console
         </router-link>
       </div>
       <div class="sidebar-footer">
@@ -43,10 +49,10 @@
 
 <script>
 import api from './api.js'
-import { PhSpinner, PhHouse, PhGearSix, PhPuzzlePiece, PhHouseLine, PhList, PhSignOut } from '@phosphor-icons/vue'
+import { PhSpinner, PhHouse, PhGearSix, PhPuzzlePiece, PhStorefront, PhHouseLine, PhList, PhTerminal, PhSignOut } from '@phosphor-icons/vue'
 
 export default {
-  components: { PhSpinner, PhHouse, PhGearSix, PhPuzzlePiece, PhHouseLine, PhList, PhSignOut },
+  components: { PhSpinner, PhHouse, PhGearSix, PhPuzzlePiece, PhStorefront, PhHouseLine, PhList, PhTerminal, PhSignOut },
   data() {
     return { user: null }
   },
