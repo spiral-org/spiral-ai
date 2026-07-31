@@ -5,11 +5,10 @@ const path = require("path");
 const { v4: uuid } = require("uuid");
 
 const app = express();
-const PORT = 3002;
+const PORT = process.env.PORT || 3001;
 
-const DATA_DIR = path.join(__dirname, "../data");
-const PLUGINS_DIR = path.resolve(__dirname, "../../spiralbot/plugins");
-const STATIC_DIR = path.join(__dirname, "../.next/standalone");
+const DATA_DIR = path.join(process.cwd(), ".spiral-builder", "data");
+const PLUGINS_DIR = process.env.PLUGINS_DIR || path.join(process.cwd(), "plugins");
 
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: "10mb" }));
@@ -43,7 +42,8 @@ const defaultUser = {
 };
 writeJSON(path.join(DATA_DIR, "users", "user-1.json"), defaultUser);
 
-// Check spiralbot dir
+// Ensure plugins dir exists
+ensureDir(PLUGINS_DIR);
 const botDirExists = fs.existsSync(PLUGINS_DIR);
 
 // ── Wire response helper ─────────────────────────────────
@@ -516,7 +516,7 @@ app.post("/v1/billing/subscriptions/:subId/manage", (_req, res) => res.json(ok({
 
 // ── Bot status ──────────────────────────────────────────
 app.get("/api/bot-status", (_req, res) => {
-  res.json({ botDirExists, pluginsDir: PLUGINS_DIR });
+  res.json({ pluginsDir: PLUGINS_DIR, botDirExists });
 });
 
 // ── Auto-save: compile flows → plugin files ──────────────
@@ -543,18 +543,13 @@ function autoSave(appId) {
   }
 }
 
-// ── Serve Next.js static files ──────────────────────────
-// In development, use `next dev` separately for the frontend.
-// This server only handles API routes.
+// ── API catch-all ────────────────────────────────────────
 app.get("/{*splat}", (req, res) => {
-  res.status(404).json({ error: "API only — run `npm run dev` for the frontend" });
+  res.status(404).json({ error: "Not found" });
 });
 
 app.listen(PORT, () => {
-  console.log(`\n  Spiral Builder running on http://localhost:${PORT}`);
-  console.log(`  Bot plugins dir: ${PLUGINS_DIR}`);
-  if (!botDirExists) {
-    console.log(`  ⚠  ${PLUGINS_DIR} not found — run this from the spiralbot directory`);
-  }
+  console.log(`\n  Spiral Builder API running on http://localhost:${PORT}`);
+  console.log(`  Plugins dir: ${PLUGINS_DIR}`);
   console.log();
 });

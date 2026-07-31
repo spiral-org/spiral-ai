@@ -1,7 +1,7 @@
 import z from "zod";
 
 export const clientEnvSchema = z.object({
-  NEXT_PUBLIC_API_PUBLIC_BASE_URL: z.string().default("http://localhost:3002"),
+  NEXT_PUBLIC_API_PUBLIC_BASE_URL: z.string().default("http://localhost:3001"),
   NEXT_PUBLIC_DOCS_LINK: z.string().default(""),
   NEXT_PUBLIC_GITHUB_LINK: z
     .string()

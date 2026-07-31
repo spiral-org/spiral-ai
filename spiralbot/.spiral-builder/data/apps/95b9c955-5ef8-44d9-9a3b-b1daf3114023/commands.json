@@ -1,0 +1,51 @@
+[
+  {
+    "id": "c4b6e307-9d50-41d0-9f17-e41cac07deb3",
+    "name": "ping",
+    "description": "Pong!",
+    "enabled": true,
+    "app_id": "95b9c955-5ef8-44d9-9a3b-b1daf3114023",
+    "module_id": null,
+    "creator_user_id": "user-1",
+    "flow_source": {
+      "nodes": [
+        {
+          "id": "e1",
+          "type": "entry_command",
+          "data": {
+            "name": "ping",
+            "description": "Pong!"
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "a1",
+          "type": "action_response_create",
+          "data": {
+            "message_data": {
+              "content": "Pong! 🏓"
+            }
+          },
+          "position": {
+            "x": 200,
+            "y": 0
+          }
+        }
+      ],
+      "edges": [
+        {
+          "source": "e1",
+          "target": "a1",
+          "sourceHandle": "out",
+          "targetHandle": "in"
+        }
+      ]
+    },
+    "created_at": "2026-07-31T16:22:29.898Z",
+    "updated_at": "2026-07-31T16:22:29.916Z",
+    "last_deployed_at": null
+  }
+]

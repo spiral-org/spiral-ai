@@ -19,6 +19,7 @@
 # misc
 .DS_Store
 *.pem
+.spiral-builder/
 
 # debug
 npm-debug.log*
