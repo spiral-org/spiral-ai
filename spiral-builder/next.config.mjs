@@ -2,7 +2,7 @@
 const nextConfig = {
   reactStrictMode: true,
   transpilePackages: ["lucide-react"],
-  output: process.env.OUTPUT === "export" ? "export" : "standalone",
+  output: process.env.OUTPUT === "export" ? "export" : undefined,
   typescript: {
     ignoreBuildErrors: true,
   },

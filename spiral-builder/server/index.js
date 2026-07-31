@@ -4,6 +4,11 @@ const fs = require("fs");
 const path = require("path");
 const { v4: uuid } = require("uuid");
 
+const ROOT = path.resolve(__dirname, "..");
+const next = require("next");
+const nextApp = next({ dev: false, dir: ROOT });
+const nextHandler = nextApp.getRequestHandler();
+
 const app = express();
 const PORT = process.env.PORT || 3001;
 
@@ -543,13 +548,13 @@ function autoSave(appId) {
   }
 }
 
-// ── API catch-all ────────────────────────────────────────
-app.get("/{*splat}", (req, res) => {
-  res.status(404).json({ error: "Not found" });
-});
+// ── Next.js catch-all ───────────────────────────────────
+app.all("/{*splat}", (req, res) => nextHandler(req, res));
 
-app.listen(PORT, () => {
-  console.log(`\n  Spiral Builder API running on http://localhost:${PORT}`);
-  console.log(`  Plugins dir: ${PLUGINS_DIR}`);
-  console.log();
+nextApp.prepare().then(() => {
+  app.listen(PORT, () => {
+    console.log(`\n  Spiral Builder running on http://localhost:${PORT}`);
+    console.log(`  Plugins dir: ${PLUGINS_DIR}`);
+    console.log();
+  });
 });
