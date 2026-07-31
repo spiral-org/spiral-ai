@@ -547,14 +547,10 @@ function autoSave(appId) {
 }
 
 // ── Static files (pre-built Next.js export) ────────────
-app.use(express.static(OUT_DIR, { index: false }));
+app.use(express.static(OUT_DIR, { index: "index.html" }));
 
 // SPA fallback — serve index.html for all non-API, non-file routes
-app.get("/{*splat}", (req, res) => {
-  const filePath = path.join(OUT_DIR, req.path);
-  if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
-    return res.sendFile(filePath);
-  }
+app.use((req, res) => {
   res.sendFile(path.join(OUT_DIR, "index.html"));
 });
 
