@@ -5,7 +5,7 @@ const path = require("path");
 const { v4: uuid } = require("uuid");
 
 const ROOT = path.resolve(__dirname, "..");
-const next = require("next");
+const next = require(path.join(ROOT, "node_modules", "next"));
 const nextApp = next({ dev: false, dir: ROOT });
 const nextHandler = nextApp.getRequestHandler();
 

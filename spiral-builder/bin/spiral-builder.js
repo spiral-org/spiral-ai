@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-const { spawn } = require("child_process");
+const { spawn, spawnSync } = require("child_process");
 const path = require("path");
 const fs = require("fs");
 
@@ -10,6 +10,7 @@ const command = args[0] || "start";
 const ROOT = path.resolve(__dirname, "..");
 const PORT = process.env.PORT || 3001;
 const PLUGINS_DIR = process.env.PLUGINS_DIR || path.join(process.cwd(), "plugins");
+const nextBin = path.join(ROOT, "node_modules", ".bin", "next");
 
 function log(msg) { console.log(`\x1b[36m[spiral-builder]\x1b[0m ${msg}`); }
 function err(msg) { console.error(`\x1b[31m[spiral-builder]\x1b[0m ${msg}`); }
@@ -20,7 +21,16 @@ if (!nodeModulesExists) {
   process.exit(1);
 }
 
+function ensureBuild() {
+  if (fs.existsSync(path.join(ROOT, ".next"))) return true;
+  log("Building Next.js (first time only)...");
+  const result = spawnSync(nextBin, ["build"], { cwd: ROOT, stdio: "inherit" });
+  if (result.status !== 0) { err("Build failed."); process.exit(1); }
+  return true;
+}
+
 if (command === "start" || command === "dev") {
+  ensureBuild();
   log(`Plugins dir: ${PLUGINS_DIR}`);
   log(`Port: ${PORT}`);
   log(`Open http://localhost:${PORT} in your browser`);
@@ -47,7 +57,6 @@ if (command === "start" || command === "dev") {
 
 } else if (command === "build") {
   log("Building Next.js for production...");
-  const nextBin = path.join(ROOT, "node_modules", ".bin", "next");
   const build = spawn(nextBin, ["build"], { cwd: ROOT, stdio: "inherit" });
   build.on("exit", (code) => {
     if (code === 0) log("Build complete! Run `spiral-builder start` to launch.");
