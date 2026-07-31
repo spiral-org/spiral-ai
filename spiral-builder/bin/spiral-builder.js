@@ -15,6 +15,15 @@ const PLUGINS_DIR = process.env.PLUGINS_DIR || path.join(process.cwd(), "plugins
 function log(msg) { console.log(`\x1b[36m[spiral-builder]\x1b[0m ${msg}`); }
 function err(msg) { console.error(`\x1b[31m[spiral-builder]\x1b[0m ${msg}`); }
 
+// Use direct paths to avoid npx resolution issues
+const nextBin = path.join(ROOT, "node_modules", ".bin", "next");
+const nodeModulesExists = fs.existsSync(path.join(ROOT, "node_modules"));
+
+if (!nodeModulesExists) {
+  err("node_modules not found. Run `pnpm install` in the spiral-builder directory first.");
+  process.exit(1);
+}
+
 if (command === "start" || command === "dev") {
   log(`Plugins dir: ${PLUGINS_DIR}`);
   log(`API port: ${API_PORT}`);
@@ -28,8 +37,8 @@ if (command === "start" || command === "dev") {
     env: { ...process.env, PORT: String(API_PORT), PLUGINS_DIR }
   });
 
-  // Start Next.js dev server
-  const ui = spawn("npx", ["next", "dev", "-p", String(UI_PORT)], {
+  // Start Next.js dev server using direct binary path
+  const ui = spawn(nextBin, ["dev", "-p", String(UI_PORT)], {
     cwd: ROOT,
     stdio: "inherit",
     env: { ...process.env, NEXT_PUBLIC_API_PUBLIC_BASE_URL: `http://localhost:${API_PORT}`, PORT: String(UI_PORT) }
@@ -55,7 +64,7 @@ if (command === "start" || command === "dev") {
 
 } else if (command === "build") {
   log("Building Next.js for production...");
-  const build = spawn("npx", ["next", "build"], { cwd: ROOT, stdio: "inherit" });
+  const build = spawn(nextBin, ["build"], { cwd: ROOT, stdio: "inherit" });
   build.on("exit", (code) => {
     if (code === 0) log("Build complete! Run `spiral-builder start` to launch.");
     else err(`Build failed with code ${code}`);
