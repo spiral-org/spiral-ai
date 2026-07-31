@@ -5,9 +5,7 @@ const path = require("path");
 const { v4: uuid } = require("uuid");
 
 const ROOT = path.resolve(__dirname, "..");
-const next = require(path.join(ROOT, "node_modules", "next"));
-const nextApp = next({ dev: false, dir: ROOT });
-const nextHandler = nextApp.getRequestHandler();
+const OUT_DIR = path.join(ROOT, "out");
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -548,13 +546,20 @@ function autoSave(appId) {
   }
 }
 
-// ── Next.js catch-all ───────────────────────────────────
-app.all("/{*splat}", (req, res) => nextHandler(req, res));
+// ── Static files (pre-built Next.js export) ────────────
+app.use(express.static(OUT_DIR, { index: false }));
 
-nextApp.prepare().then(() => {
-  app.listen(PORT, () => {
-    console.log(`\n  Spiral Builder running on http://localhost:${PORT}`);
-    console.log(`  Plugins dir: ${PLUGINS_DIR}`);
-    console.log();
-  });
+// SPA fallback — serve index.html for all non-API, non-file routes
+app.get("/{*splat}", (req, res) => {
+  const filePath = path.join(OUT_DIR, req.path);
+  if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+    return res.sendFile(filePath);
+  }
+  res.sendFile(path.join(OUT_DIR, "index.html"));
+});
+
+app.listen(PORT, () => {
+  console.log(`\n  Spiral Builder running on http://localhost:${PORT}`);
+  console.log(`  Plugins dir: ${PLUGINS_DIR}`);
+  console.log();
 });

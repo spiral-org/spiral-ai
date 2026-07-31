@@ -1,4 +1,4 @@
-.next/cache/
+.next/
 .spiral-builder/
 .git/
 node_modules/
