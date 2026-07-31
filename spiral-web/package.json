@@ -1,7 +1,9 @@
 {
   "name": "spiral-web",
-  "private": true,
   "version": "0.1.0",
+  "description": "Web dashboard for Spiralcord (spiral-core)",
+  "main": "public/index.html",
+  "files": ["public"],
   "scripts": {
     "dev": "vite",
     "build": "vite build",

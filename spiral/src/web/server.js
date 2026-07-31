@@ -445,18 +445,30 @@ class SpiralWeb {
       }
     });
 
-    // Static assets from Vue build
-    this.app.use(express.static(path.join(process.cwd(), 'public')));
+    // Static assets from Vue build (bundled with spiral-web package)
+    this.app.use(express.static(this._resolvePublicDir()));
 
     // SPA fallback
     this.app.get('*', (req, res) => {
-      const indexPath = path.join(process.cwd(), 'public', 'index.html');
+      const indexPath = path.join(this._resolvePublicDir(), 'index.html');
       if (fs.existsSync(indexPath)) {
         res.sendFile(indexPath);
       } else {
         res.status(404).json({ error: 'Frontend not built. Run: cd spiral-web && npm run build' });
       }
     });
+  }
+
+  _resolvePublicDir() {
+    try {
+      const spiralWebPkg = require.resolve('spiral-web/package.json');
+      const pkgDir = path.dirname(spiralWebPkg);
+      const dir = path.join(pkgDir, 'public');
+      if (fs.existsSync(path.join(dir, 'index.html'))) return dir;
+    } catch {}
+    const localDir = path.join(__dirname, '..', '..', 'public');
+    if (fs.existsSync(path.join(localDir, 'index.html'))) return localDir;
+    return path.join(process.cwd(), 'public');
   }
 
   start() {

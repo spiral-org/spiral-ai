@@ -1,6 +1,7 @@
 modules = ["nodejs-20"]
 [nix]
 channel = "stable-25_05"
+packages = ["fish"]
 
 [agent]
 expertMode = true
@@ -8,3 +9,7 @@ expertMode = true
 [[ports]]
 localPort = 3000
 externalPort = 80
+
+[[ports]]
+localPort = 3999
+externalPort = 3000
