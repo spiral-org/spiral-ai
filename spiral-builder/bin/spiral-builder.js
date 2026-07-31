@@ -41,7 +41,7 @@ if (command === "start" || command === "dev") {
   const ui = spawn(nextBin, ["dev", "-p", String(UI_PORT)], {
     cwd: ROOT,
     stdio: "inherit",
-    env: { ...process.env, NEXT_PUBLIC_API_PUBLIC_BASE_URL: `http://localhost:${API_PORT}`, PORT: String(UI_PORT) }
+    env: { ...process.env, NODE_PATH: path.join(ROOT, "node_modules"), NEXT_PUBLIC_API_PUBLIC_BASE_URL: `http://localhost:${API_PORT}`, PORT: String(UI_PORT) }
   });
 
   function cleanup() {
