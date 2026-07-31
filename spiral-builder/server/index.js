@@ -522,6 +522,35 @@ app.get("/api/bot-status", (_req, res) => {
   res.json({ pluginsDir: PLUGINS_DIR, botDirExists });
 });
 
+// ── spiral.json config ─────────────────────────────────
+const SPIRAL_JSON = path.join(process.cwd(), "spiral.json");
+
+const SPIRAL_DEFAULTS = {
+  name: "My Spiral Bot",
+  token: "",
+  prefix: "!",
+  intents: ["Guilds", "GuildMessages", "MessageContent"],
+  clientId: "",
+  disabledCommands: [],
+  perGuildSlash: false,
+};
+
+app.get("/api/config", (_req, res) => {
+  const config = readJSON(SPIRAL_JSON, SPIRAL_DEFAULTS);
+  res.json(ok(config));
+});
+
+app.put("/api/config", (req, res) => {
+  try {
+    const current = readJSON(SPIRAL_JSON, SPIRAL_DEFAULTS);
+    const updated = { ...current, ...req.body };
+    writeJSON(SPIRAL_JSON, updated);
+    res.json(ok(updated));
+  } catch (e) {
+    res.json(err("write_failed", e.message));
+  }
+});
+
 // ── Auto-save: compile flows → plugin files ──────────────
 const { compileFlows } = require("./compiler");
 

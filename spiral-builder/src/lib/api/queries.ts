@@ -195,3 +195,10 @@ export function usePluginInstanceQuery(appId: string, pluginId: string) {
     enabled: !!appId && !!pluginId,
   });
 }
+
+export function useSpiralConfigQuery() {
+  return useQuery({
+    queryKey: ["spiralConfig"],
+    queryFn: () => apiRequest<any>(`/api/config`),
+  });
+}

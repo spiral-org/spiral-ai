@@ -797,3 +797,19 @@ export function useCommandsDeployMutation(appId: string) {
     },
   });
 }
+
+export function useSpiralConfigUpdateMutation() {
+  const qc = useQueryClient();
+
+  return useMutation({
+    mutationFn: (req: Record<string, any>) =>
+      apiRequest<any>(`/api/config`, {
+        method: "PUT",
+        body: JSON.stringify(req),
+        headers: { "Content-Type": "application/json" },
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["spiralConfig"] });
+    },
+  });
+}
