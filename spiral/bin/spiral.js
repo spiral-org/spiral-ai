@@ -128,6 +128,7 @@ async function loadConfig() {
         file: 'logs/spiral.log'
       },
       web: {
+        enabled: true,
         port: 3000,
         clientSecret: '',
         sessionSecret: 'change-me-in-production'
@@ -188,11 +189,43 @@ async function loadConfig() {
   return config;
 }
 
+function loadConfigRaw() {
+  const configPath = path.join(process.cwd(), 'spiral.json');
+  if (!fs.existsSync(configPath)) return null;
+  try {
+    const config = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+    if (config && typeof config === 'object') return config;
+  } catch {}
+  return null;
+}
+
 async function startBot(config) {
   const SpiralRuntime = require('../src/runtime');
   const runtime = new SpiralRuntime(config);
   await runtime.start();
   return runtime;
+}
+
+function startWebServer(runtime, config) {
+  if (config.web && config.web.enabled === false) return null;
+  const SpiralWeb = require('../src/web/server');
+  const webConfig = config.web || {};
+  const port = parseInt(webConfig.port, 10) || 3000;
+  const web = new SpiralWeb(runtime, {
+    port,
+    clientId: config.clientId || '',
+    clientSecret: webConfig.clientSecret || '',
+    sessionSecret: webConfig.sessionSecret || 'spiral-session-secret',
+    callbackUrl: webConfig.callbackUrl || `http://localhost:${port}/auth/callback`
+  });
+  web.start();
+  return web;
+}
+
+function stopWebServer(web) {
+  if (web) {
+    try { web.stop(() => {}); } catch {}
+  }
 }
 
 program
@@ -206,10 +239,12 @@ program
 
       if (options.normal) {
         const runtime = await startBot(config);
+        const web = startWebServer(runtime, config);
         console.log('Bot is running! Press Ctrl+C to stop.');
 
         process.on('SIGINT', async () => {
           console.log('\nShutting down...');
+          stopWebServer(web);
           await runtime.stop();
           process.exit(0);
         });
@@ -226,6 +261,7 @@ program
         }
 
         let runtime = null;
+        let web = null;
         let restarting = false;
         let pendingRestart = false;
         let r = null;
@@ -235,7 +271,9 @@ program
           const cfg = await loadConfig();
           if (!cfg) return;
           try {
+            stopWebServer(web);
             runtime = await startBot(cfg);
+            web = startWebServer(runtime, cfg);
           } catch (err) {
             console.error('Failed to start bot:', err.message);
             return;
@@ -323,6 +361,7 @@ program
               const toClose = r;
               (async () => {
                 console.log('Shutting down...');
+                stopWebServer(web);
                 if (runtime) await runtime.stop();
                 if (toClose) try { toClose.close(); } catch {}
                 process.exit(0);
@@ -577,6 +616,7 @@ program
         process.on('SIGINT', async () => {
           console.log('\nShutting down...');
           watcher.close();
+          stopWebServer(web);
           if (runtime) await runtime.stop();
           process.exit(0);
         });
@@ -603,13 +643,16 @@ program
     }
 
     let runtime = null;
+    let web = null;
     let restarting = false;
     let pendingRestart = false;
 
     async function start() {
       const config = await loadConfig();
       if (!config) return;
+      stopWebServer(web);
       runtime = await startBot(config);
+      web = startWebServer(runtime, config);
       console.log('Dev mode active — watching for changes. Press Ctrl+C to stop.');
     }
 
@@ -670,6 +713,7 @@ program
     process.on('SIGINT', async () => {
       console.log('\nShutting down...');
       watcher.close();
+      stopWebServer(web);
       if (runtime) await runtime.stop();
       process.exit(0);
     });
@@ -680,8 +724,11 @@ program
   .description('Start the web dashboard')
   .option('-p, --port <port>', 'Port number')
   .action(async (options) => {
-    const config = await loadConfig();
-    if (!config) return;
+    const config = loadConfigRaw();
+    if (!config) {
+      console.error('No spiral.json found. Run "spiral init" first.');
+      return;
+    }
 
     const webConfig = config.web || {};
     const port = parseInt(options.port || webConfig.port || '3000', 10);
@@ -691,15 +738,10 @@ program
     }
 
     try {
-      const SpiralWeb = require('../src/web/server');
-      const web = new SpiralWeb(null, {
-        port,
-        clientId: config.clientId || '',
-        clientSecret: webConfig.clientSecret || '',
-        sessionSecret: webConfig.sessionSecret || 'spiral-session-secret',
-        callbackUrl: webConfig.callbackUrl || `http://localhost:${port}/auth/callback`
+      const web = startWebServer(null, {
+        ...config,
+        web: { ...(config.web || {}), port }
       });
-      web.start();
       console.log(`\nSpiral Dashboard started!`);
       console.log(`Open http://localhost:${port} in your browser`);
       console.log(`Press Ctrl+C to stop`);

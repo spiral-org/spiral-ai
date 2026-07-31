@@ -466,6 +466,8 @@ class SpiralWeb {
       const dir = path.join(pkgDir, 'public');
       if (fs.existsSync(path.join(dir, 'index.html'))) return dir;
     } catch {}
+    const workspaceDir = path.join(__dirname, '..', '..', '..', 'spiral-web', 'public');
+    if (fs.existsSync(path.join(workspaceDir, 'index.html'))) return workspaceDir;
     const localDir = path.join(__dirname, '..', '..', 'public');
     if (fs.existsSync(path.join(localDir, 'index.html'))) return localDir;
     return path.join(process.cwd(), 'public');
