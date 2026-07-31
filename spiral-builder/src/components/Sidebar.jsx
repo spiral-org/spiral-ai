@@ -1,43 +1,46 @@
 import { usePlugin } from '../context/PluginContext'
-import { Cube, ListChecks, Sparkle, FolderOpen, Plus } from 'phosphor-react'
+import { Cube, ListChecks, Sparkle, ArrowsOutSimple, FolderOpen, GearSix, Plus, PuzzlePiece } from 'phosphor-react'
 
 const TEMPLATES = [
   {
-    name: 'Fun Commands',
+    name: 'Fun',
     desc: '8ball, coinflip, dice',
+    plugin: { name: 'spiral_fun', description: 'Fun commands' },
     blocks: [
       { type: 'spiral_slash_command', fields: { name: '8ball', description: 'Ask the magic 8-ball' }, children: [
-        { type: 'spiral_response_pool', fields: { responses: ['It is certain.', 'Ask again later.', 'My reply is no.', 'Very doubtful.', 'Yes.', 'No.'] } }
+        { type: 'spiral_response_pool', fields: { responses: 'It is certain.\nAsk again later.\nVery doubtful.\nYes.\nNo.\nCannot predict now.' } }
       ]},
       { type: 'spiral_slash_command', fields: { name: 'coinflip', description: 'Flip a coin' }, children: [
-        { type: 'spiral_response_pool', fields: { responses: ['Heads!', 'Tails!'] } }
+        { type: 'spiral_response_pool', fields: { responses: 'Heads!\nTails!' } }
       ]},
-      { type: 'spiral_slash_command', fields: { name: 'dice', description: 'Roll a six-sided die' }, children: [
-        { type: 'spiral_response_pool', fields: { responses: ['You rolled a 1!', 'You rolled a 2!', 'You rolled a 3!', 'You rolled a 4!', 'You rolled a 5!', 'You rolled a 6!'] } }
+      { type: 'spiral_slash_command', fields: { name: 'dice', description: 'Roll a die' }, children: [
+        { type: 'spiral_response_pool', fields: { responses: 'You rolled a 1!\nYou rolled a 2!\nYou rolled a 3!\nYou rolled a 4!\nYou rolled a 5!\nYou rolled a 6!' } }
       ]}
     ]
   },
   {
     name: 'Moderation',
-    desc: 'Ban, kick, mute, warn',
+    desc: 'Ban, kick, mute',
+    plugin: { name: 'spiral_mod', description: 'Moderation tools' },
     blocks: [
       { type: 'spiral_slash_command', fields: { name: 'ban', description: 'Ban a user' }, children: [
         { type: 'spiral_requires_permission', fields: { permission: 'BanMembers' } },
-        { type: 'spiral_embed', fields: { color: '#FF0000', title: 'User Banned', description: '{user.name} has been banned.' } }
+        { type: 'spiral_embed', fields: { color: '#FF0000', title: 'User Banned', description: '{user.name} has been banned from the server.' }, children: [] }
       ]},
       { type: 'spiral_slash_command', fields: { name: 'kick', description: 'Kick a user' }, children: [
         { type: 'spiral_requires_permission', fields: { permission: 'KickMembers' } },
-        { type: 'spiral_embed', fields: { color: '#FFA500', title: 'User Kicked', description: '{user.name} has been kicked.' } }
+        { type: 'spiral_embed', fields: { color: '#FFA500', title: 'User Kicked', description: '{user.name} has been kicked.' }, children: [] }
       ]}
     ]
   },
   {
     name: 'Economy',
     desc: 'Balance, daily, pay',
+    plugin: { name: 'spiral_economy', description: 'Currency system' },
     blocks: [
       { type: 'spiral_slash_command', fields: { name: 'balance', description: 'Check your coin balance' }, children: [
         { type: 'spiral_db_get', fields: { scope: 'user', key: 'balance' } },
-        { type: 'spiral_embed', fields: { color: '#FFD700', title: 'Your Balance', description: '{db_value} coins' } }
+        { type: 'spiral_embed', fields: { color: '#FFD700', title: 'Your Balance', description: '{db_value} coins' }, children: [] }
       ]},
       { type: 'spiral_slash_command', fields: { name: 'daily', description: 'Claim daily reward' }, children: [
         { type: 'spiral_db_add', fields: { scope: 'user', key: 'balance', amount: '100' } },
@@ -48,111 +51,151 @@ const TEMPLATES = [
   {
     name: 'Welcome',
     desc: 'Join/leave messages',
+    plugin: { name: 'spiral_welcome', description: 'Welcome system' },
     blocks: [
       { type: 'spiral_on_hook', fields: { hook: 'guild_member_add' }, children: [
-        { type: 'spiral_embed', fields: { color: '#00FF00', title: 'Welcome!', description: 'Welcome to the server, {user.name}!' } }
+        { type: 'spiral_embed', fields: { color: '#00FF00', title: 'Welcome!', description: 'Welcome to the server, {user.name}!' }, children: [] }
       ]},
       { type: 'spiral_on_hook', fields: { hook: 'guild_member_remove' }, children: [
-        { type: 'spiral_embed', fields: { color: '#FF0000', title: 'Goodbye!', description: '{user.name} has left the server.' } }
+        { type: 'spiral_embed', fields: { color: '#FF0000', title: 'Goodbye!', description: '{user.name} has left.' }, children: [] }
       ]}
     ]
   },
   {
     name: 'Blank',
-    desc: 'Start from scratch',
+    desc: 'Start fresh',
+    plugin: { name: 'my-plugin', description: '' },
     blocks: []
   }
 ]
 
-export default function Sidebar({ onOpenMyPlugins }) {
-  const { mode, setMode, addBlock, setBlocks } = usePlugin()
+const BLOCK_TYPES = [
+  { type: 'spiral_slash_command', label: 'Slash Command', color: 'var(--accent)' },
+  { type: 'spiral_command', label: 'Prefix Command', color: 'var(--accent)' },
+  { type: 'spiral_reply', label: 'Reply', color: 'var(--success)' },
+  { type: 'spiral_embed', label: 'Embed', color: 'var(--purple)' },
+  { type: 'spiral_button', label: 'Button', color: 'var(--teal)' },
+  { type: 'spiral_select', label: 'Select Menu', color: 'var(--teal)' },
+  { type: 'spiral_response_pool', label: 'Random Response', color: 'var(--success)' },
+  { type: 'spiral_if', label: 'If', color: 'var(--warning)' },
+  { type: 'spiral_if_else', label: 'If/Else', color: 'var(--warning)' },
+  { type: 'spiral_for_range', label: 'For Loop', color: 'var(--warning)' },
+  { type: 'spiral_while', label: 'While Loop', color: 'var(--warning)' },
+  { type: 'spiral_db_get', label: 'DB Get', color: 'var(--danger)' },
+  { type: 'spiral_db_set', label: 'DB Set', color: 'var(--danger)' },
+  { type: 'spiral_db_add', label: 'DB Add', color: 'var(--danger)' },
+  { type: 'spiral_on_hook', label: 'Event Hook', color: 'var(--text-dim)' },
+  { type: 'spiral_cooldown', label: 'Cooldown', color: 'var(--text-dim)' },
+  { type: 'spiral_requires_permission', label: 'Permission', color: 'var(--text-dim)' },
+  { type: 'spiral_hidden', label: 'Hidden', color: 'var(--text-dim)' },
+]
 
-  const handleTemplate = (template) => {
-    const withIds = (blockList) => blockList.map(b => ({
+const BLOCK_DEFAULTS = {
+  spiral_slash_command: { name: '', description: '' },
+  spiral_command: { name: '', description: '', aliases: '' },
+  spiral_reply: { text: '' },
+  spiral_embed: { color: '#00FF00', title: '', description: '' },
+  spiral_field: { name: '', value: '', inline: 'false' },
+  spiral_button: { label: 'Click Me', style: 'secondary', actionId: '' },
+  spiral_select: { placeholder: 'Pick an option...' },
+  spiral_option: { label: '', value: '' },
+  spiral_if: { condition: '' },
+  spiral_if_else: { condition: '' },
+  spiral_for_range: { variable: 'i', from: '1', to: '10' },
+  spiral_for_list: { variable: 'item', list: '' },
+  spiral_while: { condition: '' },
+  spiral_db_get: { scope: 'user', key: 'balance' },
+  spiral_db_set: { scope: 'user', key: 'balance', value: '0' },
+  spiral_db_add: { scope: 'user', key: 'balance', amount: '100' },
+  spiral_db_sub: { scope: 'user', key: 'balance', amount: '100' },
+  spiral_on_hook: { hook: 'guild_member_add' },
+  spiral_response_pool: { responses: '' },
+  spiral_cooldown: { seconds: '5', message: '' },
+  spiral_requires_permission: { permission: 'Administrator' },
+  spiral_hidden: {},
+}
+
+export default function Sidebar({ onOpenMyPlugins, onOpenSettings }) {
+  const { mode, setMode, addBlock, setBlocks, updatePlugin, makeId } = usePlugin()
+
+  const loadTemplate = (template) => {
+    const assignIds = (list) => list.map(b => ({
       ...b,
-      id: 'block_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
-      children: b.children ? withIds(b.children) : undefined
+      id: makeId(),
+      children: b.children ? assignIds(b.children) : []
     }))
-    setBlocks(withIds(template.blocks))
+    setBlocks(assignIds(template.blocks))
+    if (template.plugin) updatePlugin(template.plugin)
+  }
+
+  const handleAddBlock = (type) => {
+    addBlock({
+      type,
+      fields: { ...(BLOCK_DEFAULTS[type] || {}) },
+      children: type === 'spiral_embed' ? [] : type === 'spiral_select' ? [] : type === 'spiral_command' || type === 'spiral_slash_command' ? [] : undefined
+    })
   }
 
   return (
     <div className="sidebar">
       <div className="sidebar-brand">
-        <span>🌀 Spiral Builder</span>
+        <div className="sidebar-brand-icon"><PuzzlePiece size={14} weight="fill" /></div>
+        Spiral Builder
       </div>
 
       <div className="mode-tabs">
-        <button
-          className={`mode-tab ${mode === 'blockly' ? 'active' : ''}`}
-          onClick={() => setMode('blockly')}
-        >
-          <Cube size={16} /> Blocks
-        </button>
-        <button
-          className={`mode-tab ${mode === 'form' ? 'active' : ''}`}
-          onClick={() => setMode('form')}
-        >
-          <ListChecks size={16} /> Forms
-        </button>
-        <button
-          className={`mode-tab ${mode === 'ai' ? 'active' : ''}`}
-          onClick={() => setMode('ai')}
-        >
-          <Sparkle size={16} /> AI
-        </button>
+        {[
+          { id: 'form', icon: ListChecks, label: 'Forms' },
+          { id: 'blockly', icon: Cube, label: 'Blocks' },
+          { id: 'dragdrop', icon: ArrowsOutSimple, label: 'Drag' },
+          { id: 'ai', icon: Sparkle, label: 'AI' },
+        ].map(m => (
+          <button
+            key={m.id}
+            className={`mode-tab ${mode === m.id ? 'active' : ''}`}
+            onClick={() => setMode(m.id)}
+          >
+            <m.icon size={14} /> {m.label}
+          </button>
+        ))}
       </div>
 
       <div className="sidebar-content">
-        <div className="sidebar-section-title">Templates</div>
-        <div className="template-grid">
-          {TEMPLATES.map(t => (
-            <div key={t.name} className="template-card" onClick={() => handleTemplate(t)}>
-              <div className="template-card-name">{t.name}</div>
-              <div className="template-card-desc">{t.desc}</div>
-            </div>
-          ))}
+        <div className="sidebar-section">
+          <div className="sidebar-section-title">Templates</div>
+          <div className="template-grid">
+            {TEMPLATES.map(t => (
+              <div key={t.name} className="template-card" onClick={() => loadTemplate(t)}>
+                <div className="template-card-name">{t.name}</div>
+                <div className="template-card-desc">{t.desc}</div>
+              </div>
+            ))}
+          </div>
         </div>
 
-        {mode === 'blockly' && (
-          <>
-            <div className="sidebar-section-title">Add Block</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              {[
-                { label: 'Slash Command', type: 'spiral_slash_command', color: '#5b7b9a' },
-                { label: 'Prefix Command', type: 'spiral_command', color: '#5b7b9a' },
-                { label: 'Reply', type: 'spiral_reply', color: '#6b8f6b' },
-                { label: 'Embed', type: 'spiral_embed', color: '#7b5ba0' },
-                { label: 'Button', type: 'spiral_button', color: '#5b9a8a' },
-                { label: 'Select Menu', type: 'spiral_select', color: '#5b9a8a' },
-                { label: 'If', type: 'spiral_if', color: '#b09050' },
-                { label: 'If/Else', type: 'spiral_if_else', color: '#b09050' },
-                { label: 'For Range', type: 'spiral_for_range', color: '#b09050' },
-                { label: 'While', type: 'spiral_while', color: '#b09050' },
-                { label: 'DB Get', type: 'spiral_db_get', color: '#b06060' },
-                { label: 'DB Set', type: 'spiral_db_set', color: '#b06060' },
-                { label: 'DB Add', type: 'spiral_db_add', color: '#b06060' },
-                { label: 'Event Hook', type: 'spiral_on_hook', color: '#888' },
-                { label: 'Response Pool', type: 'spiral_response_pool', color: '#6b8f6b' },
-                { label: 'Cooldown', type: 'spiral_cooldown', color: '#888' }
-              ].map(item => (
-                <button
-                  key={item.type}
-                  className="btn btn-secondary btn-sm"
-                  style={{ justifyContent: 'flex-start', borderLeftColor: item.color, borderLeftWidth: 3 }}
-                  onClick={() => addBlock({ type: item.type, fields: {}, children: [] })}
-                >
-                  <Plus size={12} /> {item.label}
-                </button>
-              ))}
-            </div>
-          </>
-        )}
+        <div className="sidebar-section">
+          <div className="sidebar-section-title">Add Block</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+            {BLOCK_TYPES.map(item => (
+              <button
+                key={item.type}
+                className="btn btn-ghost btn-sm"
+                style={{ justifyContent: 'flex-start', paddingLeft: 8, fontSize: 12 }}
+                onClick={() => handleAddBlock(item.type)}
+              >
+                <span style={{ width: 6, height: 6, borderRadius: '50%', background: item.color, flexShrink: 0 }} />
+                <Plus size={10} style={{ opacity: 0.4 }} /> {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
 
-        <div className="sidebar-section-title" style={{ marginTop: 20 }}>Saved Plugins</div>
-        <button className="btn btn-secondary btn-sm" style={{ width: '100%' }} onClick={onOpenMyPlugins}>
-          <FolderOpen size={14} /> My Plugins
-        </button>
+        <div className="sidebar-section">
+          <div className="sidebar-section-title">Saved</div>
+          <button className="btn btn-secondary btn-sm" style={{ width: '100%' }} onClick={onOpenMyPlugins}>
+            <FolderOpen size={13} /> My Plugins
+          </button>
+        </div>
       </div>
     </div>
   )

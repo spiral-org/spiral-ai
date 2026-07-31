@@ -1,16 +1,19 @@
 import { useState } from 'react'
 import { usePlugin } from '../context/PluginContext'
+import { generateJS } from '../generators/jsGenerator'
 import api from '../api'
 
 export default function ExportDialog({ onClose }) {
-  const { plugin, generatedCode } = usePlugin()
+  const { plugin, blocks } = usePlugin()
   const [saving, setSaving] = useState(false)
   const [msg, setMsg] = useState('')
   const [msgOk, setMsgOk] = useState(false)
 
+  const code = generateJS(blocks, plugin)
+
   const saveToBot = async () => {
-    if (!generatedCode) {
-      setMsg('No code generated yet. Add some blocks first.')
+    if (!code) {
+      setMsg('No code to export. Add some blocks first.')
       setMsgOk(false)
       return
     }
@@ -22,7 +25,7 @@ export default function ExportDialog({ onClose }) {
         description: plugin.description,
         author: plugin.author,
         version: plugin.version,
-        code: generatedCode,
+        code,
         config: plugin.config || { enabled: true }
       })
       setMsgOk(result.ok)
@@ -35,15 +38,12 @@ export default function ExportDialog({ onClose }) {
   }
 
   const download = () => {
-    if (!generatedCode) return
+    if (!code) return
 
-    const blob = new Blob([generatedCode], { type: 'text/javascript' })
-    const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
-    a.href = url
+    a.href = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }))
     a.download = 'index.js'
     a.click()
-    URL.revokeObjectURL(url)
 
     const manifest = JSON.stringify({
       name: plugin.name,
@@ -55,13 +55,10 @@ export default function ExportDialog({ onClose }) {
       collision_policy: 'last-wins'
     }, null, 2)
 
-    const blob2 = new Blob([manifest], { type: 'application/json' })
-    const url2 = URL.createObjectURL(blob2)
-    const a2 = document.createElement('a')
-    a2.href = url2
-    a2.download = 'plugin.json'
-    a2.click()
-    URL.revokeObjectURL(url2)
+    const b = document.createElement('a')
+    b.href = URL.createObjectURL(new Blob([manifest], { type: 'application/json' }))
+    b.download = 'plugin.json'
+    b.click()
   }
 
   return (
@@ -70,27 +67,31 @@ export default function ExportDialog({ onClose }) {
         <div className="modal-title">Export Plugin</div>
 
         <div className="form-group">
-          <label className="form-label">Plugin Name</label>
+          <label className="form-label">Plugin</label>
           <div style={{ fontSize: 14, fontWeight: 600 }}>{plugin.name}</div>
+          {plugin.description && <div style={{ fontSize: 12, color: 'var(--text-dim)' }}>{plugin.description}</div>}
         </div>
 
         <div className="form-group">
-          <label className="form-label">Output Format</label>
-          <div style={{ padding: '8px 12px', background: 'var(--bg)', borderRadius: 'var(--radius)', fontSize: 13 }}>
-            <span className="badge badge-blue">JavaScript (.js)</span>
-          </div>
+          <label className="form-label">Format</label>
+          <span className="badge badge-blue">JavaScript (.js)</span>
         </div>
 
-        {!generatedCode && (
-          <div style={{ padding: 12, background: '#fdf0f0', borderRadius: 'var(--radius)', fontSize: 12, color: 'var(--danger)', marginBottom: 12 }}>
-            No code to export. Add blocks or use AI generation first.
+        <div className="form-group">
+          <label className="form-label">Blocks</label>
+          <div style={{ fontSize: 13 }}>{blocks.length} block{blocks.length !== 1 ? 's' : ''}</div>
+        </div>
+
+        {!code && (
+          <div style={{ padding: 12, background: 'var(--danger-light)', borderRadius: 'var(--radius)', fontSize: 12, color: 'var(--danger)', marginBottom: 12 }}>
+            No code to export. Add blocks first.
           </div>
         )}
 
         {msg && (
           <div style={{
             padding: 12,
-            background: msgOk ? '#e6f0e6' : '#fdf0f0',
+            background: msgOk ? 'var(--success-light)' : 'var(--danger-light)',
             borderRadius: 'var(--radius)',
             fontSize: 12,
             color: msgOk ? 'var(--success)' : 'var(--danger)',
@@ -102,10 +103,8 @@ export default function ExportDialog({ onClose }) {
 
         <div className="modal-actions">
           <button className="btn btn-secondary" onClick={onClose}>Close</button>
-          <button className="btn btn-secondary" onClick={download} disabled={!generatedCode}>
-            Download Files
-          </button>
-          <button className="btn btn-primary" onClick={saveToBot} disabled={saving || !generatedCode}>
+          <button className="btn btn-secondary" onClick={download} disabled={!code}>Download Files</button>
+          <button className="btn btn-primary" onClick={saveToBot} disabled={saving || !code}>
             {saving ? 'Saving...' : 'Save to Bot'}
           </button>
         </div>

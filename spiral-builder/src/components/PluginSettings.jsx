@@ -10,10 +10,6 @@ export default function PluginSettings({ onClose }) {
     onClose()
   }
 
-  const update = (key, value) => {
-    setForm(prev => ({ ...prev, [key]: value }))
-  }
-
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal" onClick={e => e.stopPropagation()}>
@@ -21,42 +17,22 @@ export default function PluginSettings({ onClose }) {
 
         <div className="form-group">
           <label className="form-label">Plugin Name</label>
-          <input
-            className="form-input"
-            value={form.name}
-            onChange={e => update('name', e.target.value)}
-            placeholder="my-plugin"
-          />
+          <input className="form-input" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="my-plugin" />
         </div>
 
         <div className="form-group">
           <label className="form-label">Description</label>
-          <input
-            className="form-input"
-            value={form.description}
-            onChange={e => update('description', e.target.value)}
-            placeholder="A cool plugin"
-          />
+          <input className="form-input" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="A cool plugin" />
         </div>
 
         <div className="form-row">
           <div className="form-group">
             <label className="form-label">Author</label>
-            <input
-              className="form-input"
-              value={form.author}
-              onChange={e => update('author', e.target.value)}
-              placeholder="Your name"
-            />
+            <input className="form-input" value={form.author} onChange={e => setForm({ ...form, author: e.target.value })} placeholder="Your name" />
           </div>
           <div className="form-group">
             <label className="form-label">Version</label>
-            <input
-              className="form-input"
-              value={form.version}
-              onChange={e => update('version', e.target.value)}
-              placeholder="1.0.0"
-            />
+            <input className="form-input" value={form.version} onChange={e => setForm({ ...form, version: e.target.value })} placeholder="1.0.0" />
           </div>
         </div>
 

@@ -1,5 +1,5 @@
 import { usePlugin } from '../context/PluginContext'
-import { FloppyDisk, Download, GearSix, PuzzlePiece, List } from 'phosphor-react'
+import { PuzzlePiece, GearSix, Download } from 'phosphor-react'
 
 export default function Toolbar({ onExport, onSettings, onPluginSettings }) {
   const { plugin } = usePlugin()
@@ -7,16 +7,20 @@ export default function Toolbar({ onExport, onSettings, onPluginSettings }) {
   return (
     <div className="toolbar">
       <div className="toolbar-brand">
-        <PuzzlePiece size={18} weight="fill" />
+        <div className="sidebar-brand-icon"><PuzzlePiece size={14} weight="fill" /></div>
         Spiral Builder
       </div>
 
       <div className="toolbar-separator" />
 
-      <div className="toolbar-group">
-        <span style={{ fontSize: 13, fontWeight: 600 }}>{plugin.name}</span>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+        <span style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {plugin.name}
+        </span>
         {plugin.description && (
-          <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>— {plugin.description}</span>
+          <span style={{ fontSize: 12, color: 'var(--text-dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            — {plugin.description}
+          </span>
         )}
       </div>
 
@@ -24,13 +28,13 @@ export default function Toolbar({ onExport, onSettings, onPluginSettings }) {
 
       <div className="toolbar-group">
         <button className="btn btn-secondary btn-sm" onClick={onPluginSettings}>
-          <GearSix size={14} /> Plugin
+          <PuzzlePiece size={13} /> Plugin
         </button>
         <button className="btn btn-secondary btn-sm" onClick={onSettings}>
-          <GearSix size={14} /> Settings
+          <GearSix size={13} /> Settings
         </button>
         <button className="btn btn-primary btn-sm" onClick={onExport}>
-          <Download size={14} /> Export
+          <Download size={13} /> Export
         </button>
       </div>
     </div>

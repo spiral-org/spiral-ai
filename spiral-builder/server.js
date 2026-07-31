@@ -4,10 +4,13 @@ import fs from 'fs'
 import path from 'path'
 
 const app = express()
-const PORT = process.env.PORT || 3001
-const PLUGINS_DIR = path.resolve(process.cwd(), 'plugins')
+const PORT = process.env.PORT || 3002
+const PLUGINS_DIR = path.resolve(process.cwd(), '..', 'spiralbot', 'plugins')
 
 app.use(express.json({ limit: '2mb' }))
+
+// Serve built frontend
+app.use(express.static(path.resolve(process.cwd(), 'public')))
 
 // CORS for dev
 app.use((req, res, next) => {

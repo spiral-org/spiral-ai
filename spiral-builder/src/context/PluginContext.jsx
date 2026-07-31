@@ -1,8 +1,9 @@
 import { createContext, useContext, useState, useCallback } from 'react'
+import { generateJS } from '../generators/jsGenerator'
 
 const PluginContext = createContext(null)
 
-const DEFAULT_PLUGIN = {
+const EMPTY_PLUGIN = {
   name: 'my-plugin',
   description: '',
   author: '',
@@ -11,20 +12,24 @@ const DEFAULT_PLUGIN = {
   config: { enabled: true }
 }
 
+function makeId() {
+  return 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
+}
+
 export function PluginProvider({ children }) {
-  const [plugin, setPlugin] = useState(DEFAULT_PLUGIN)
+  const [plugin, setPlugin] = useState(EMPTY_PLUGIN)
   const [blocks, setBlocks] = useState([])
   const [selectedBlockId, setSelectedBlockId] = useState(null)
   const [generatedCode, setGeneratedCode] = useState('')
-  const [mode, setMode] = useState('blockly') // 'blockly' | 'form' | 'ai'
+  const [mode, setMode] = useState('form')
 
   const updatePlugin = useCallback((updates) => {
     setPlugin(prev => ({ ...prev, ...updates }))
   }, [])
 
   const addBlock = useCallback((block) => {
-    const id = 'block_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8)
-    setBlocks(prev => [...prev, { ...block, id }])
+    const id = makeId()
+    setBlocks(prev => [...prev, { ...block, id, children: block.children || [] }])
   }, [])
 
   const updateBlock = useCallback((id, updates) => {
@@ -36,6 +41,22 @@ export function PluginProvider({ children }) {
     if (selectedBlockId === id) setSelectedBlockId(null)
   }, [selectedBlockId])
 
+  const addChildBlock = useCallback((parentId, block) => {
+    const id = makeId()
+    const newBlock = { ...block, id, children: block.children || [] }
+    setBlocks(prev => prev.map(b => {
+      if (b.id !== parentId) return b
+      return { ...b, children: [...(b.children || []), newBlock] }
+    }))
+  }, [])
+
+  const removeChildBlock = useCallback((parentId, childId) => {
+    setBlocks(prev => prev.map(b => {
+      if (b.id !== parentId) return b
+      return { ...b, children: (b.children || []).filter(c => c.id !== childId) }
+    }))
+  }, [])
+
   const moveBlock = useCallback((fromIndex, toIndex) => {
     setBlocks(prev => {
       const next = [...prev]
@@ -45,10 +66,18 @@ export function PluginProvider({ children }) {
     })
   }, [])
 
+  const refreshCode = useCallback(() => {
+    setBlocks(prev => {
+      const code = generateJS(prev, plugin)
+      setGeneratedCode(code)
+      return prev
+    })
+  }, [plugin])
+
   const selectedBlock = blocks.find(b => b.id === selectedBlockId) || null
 
   const resetBuilder = useCallback(() => {
-    setPlugin(DEFAULT_PLUGIN)
+    setPlugin(EMPTY_PLUGIN)
     setBlocks([])
     setSelectedBlockId(null)
     setGeneratedCode('')
@@ -58,10 +87,11 @@ export function PluginProvider({ children }) {
     <PluginContext.Provider value={{
       plugin, updatePlugin,
       blocks, setBlocks, addBlock, updateBlock, removeBlock, moveBlock,
+      addChildBlock, removeChildBlock,
       selectedBlockId, setSelectedBlockId, selectedBlock,
-      generatedCode, setGeneratedCode,
+      generatedCode, setGeneratedCode, refreshCode,
       mode, setMode,
-      resetBuilder
+      makeId, resetBuilder
     }}>
       {children}
     </PluginContext.Provider>

@@ -31,21 +31,22 @@ export default function MyPlugins({ onBack }) {
   }
 
   return (
-    <div className="builder-layout" style={{ flexDirection: 'column' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
       <div className="toolbar">
         <button className="btn btn-secondary btn-sm" onClick={onBack}>
-          <ArrowLeft size={14} /> Back to Builder
+          <ArrowLeft size={13} /> Back to Builder
         </button>
         <div className="toolbar-separator" />
-        <span style={{ fontWeight: 600 }}>My Plugins</span>
+        <span style={{ fontWeight: 700, fontSize: 14 }}>My Plugins</span>
       </div>
 
       <div style={{ flex: 1, padding: 24, overflow: 'auto' }}>
         {loading && <div style={{ color: 'var(--text-dim)' }}>Loading plugins...</div>}
-        {error && <div style={{ color: 'var(--danger)', fontSize: 13 }}>{error}</div>}
+        {error && <div style={{ color: 'var(--danger)', fontSize: 13, padding: 12, background: 'var(--danger-light)', borderRadius: 'var(--radius)' }}>{error}</div>}
 
         {!loading && plugins.length === 0 && (
           <div className="empty-state">
+            <div className="empty-state-icon">📦</div>
             <div className="empty-state-title">No plugins yet</div>
             <div className="empty-state-desc">Build a plugin and save it to see it here.</div>
           </div>
@@ -55,16 +56,12 @@ export default function MyPlugins({ onBack }) {
           {plugins.map(p => (
             <div key={p.name} className="plugin-card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                <div>
+                <div style={{ minWidth: 0, flex: 1 }}>
                   <div className="plugin-card-name">{p.name}</div>
-                  <div className="plugin-card-desc">{p.desc || 'No description'}</div>
+                  <div className="plugin-card-desc">{p.desc || p.description || 'No description'}</div>
                 </div>
-                <button
-                  className="btn-icon"
-                  onClick={() => remove(p.name)}
-                  style={{ color: 'var(--danger)', flexShrink: 0 }}
-                >
-                  <Trash size={14} />
+                <button className="btn-icon btn-xs danger" onClick={() => remove(p.name)} style={{ flexShrink: 0 }}>
+                  <Trash size={12} />
                 </button>
               </div>
               <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
@@ -73,11 +70,7 @@ export default function MyPlugins({ onBack }) {
                   {p.enabled ? 'Enabled' : 'Disabled'}
                 </span>
               </div>
-              {p.author && (
-                <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 6 }}>
-                  by {p.author}
-                </div>
-              )}
+              {p.author && <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 6 }}>by {p.author}</div>}
             </div>
           ))}
         </div>
