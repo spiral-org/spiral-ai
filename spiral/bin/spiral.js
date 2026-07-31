@@ -126,6 +126,11 @@ async function loadConfig() {
       logging: {
         level: 'info',
         file: 'logs/spiral.log'
+      },
+      web: {
+        port: 3000,
+        clientSecret: '',
+        sessionSecret: 'change-me-in-production'
       }
     };
     fs.writeFileSync(configPath, JSON.stringify(defaultConfig, null, 2));
@@ -224,17 +229,25 @@ program
         let restarting = false;
         let pendingRestart = false;
         let r = null;
+        let replId = 0;
 
         async function start() {
           const cfg = await loadConfig();
           if (!cfg) return;
-          runtime = await startBot(cfg);
+          try {
+            runtime = await startBot(cfg);
+          } catch (err) {
+            console.error('Failed to start bot:', err.message);
+            return;
+          }
           console.log('[runtime] Ready. Press Ctrl+C to stop.');
           startRepl();
         }
 
         function startRepl() {
-          if (r) r.close();
+          const oldR = r;
+          const myReplId = ++replId;
+
           const repl = require('repl');
           r = repl.start({
             prompt: 'spiral> ',
@@ -247,6 +260,12 @@ program
           r.context.db = runtime.db;
           r.context.manager = runtime.pluginManager;
           r.context.config = runtime.config;
+
+          r.on('exit', () => {
+            if (myReplId === replId) {
+              console.log('Bot continues running. Press Ctrl+C to stop.');
+            }
+          });
 
           const spmCmds = (() => {
             try {
@@ -279,6 +298,7 @@ program
             help: 'Hot-reload all plugins',
             action: function () {
               this.clearBufferedCommand();
+              const oldR = r;
               (async () => {
                 try {
                   await runtime.stop();
@@ -289,6 +309,9 @@ program
                   console.error('Reload failed:', err.message);
                 }
                 r.displayPrompt();
+                if (oldR && oldR !== r) {
+                  try { oldR.close(); } catch {}
+                }
               })();
             }
           });
@@ -297,9 +320,11 @@ program
             help: 'Stop the bot',
             action: function () {
               this.clearBufferedCommand();
+              const toClose = r;
               (async () => {
                 console.log('Shutting down...');
                 if (runtime) await runtime.stop();
+                if (toClose) try { toClose.close(); } catch {}
                 process.exit(0);
               })();
             }
@@ -494,10 +519,6 @@ program
               }
             });
           }
-
-          r.on('exit', () => {
-            console.log('Bot continues running. Press Ctrl+C to stop.');
-          });
         }
 
         function clearSpiralCache() {
@@ -656,10 +677,14 @@ program
 
 program
   .command('web')
-  .description('Start the web plugin manager')
-  .option('-p, --port <port>', 'Port number', '3000')
+  .description('Start the web dashboard')
+  .option('-p, --port <port>', 'Port number')
   .action(async (options) => {
-    const port = parseInt(options.port, 10);
+    const config = await loadConfig();
+    if (!config) return;
+
+    const webConfig = config.web || {};
+    const port = parseInt(options.port || webConfig.port || '3000', 10);
     if (isNaN(port) || port < 1 || port > 65535) {
       console.error('Error: Invalid port number');
       return;
@@ -667,15 +692,19 @@ program
 
     try {
       const SpiralWeb = require('../src/web/server');
-      const web = new SpiralWeb(null);
-      process.env.PORT = String(port);
-      web.port = port;
+      const web = new SpiralWeb(null, {
+        port,
+        clientId: config.clientId || '',
+        clientSecret: webConfig.clientSecret || '',
+        sessionSecret: webConfig.sessionSecret || 'spiral-session-secret',
+        callbackUrl: webConfig.callbackUrl || `http://localhost:${port}/auth/callback`
+      });
       web.start();
-      console.log(`\nSpiralcord Web Manager started!`);
+      console.log(`\nSpiral Dashboard started!`);
       console.log(`Open http://localhost:${port} in your browser`);
       console.log(`Press Ctrl+C to stop`);
     } catch (error) {
-      console.error('Failed to start web manager:', error.message);
+      console.error('Failed to start dashboard:', error.message);
     }
   });
 

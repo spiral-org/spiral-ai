@@ -12,7 +12,10 @@
     "start": "node bin/spiral.js",
     "test": "node src/test/live.js",
     "lint": "eslint src/",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "web:build": "cd src/web/client && npm run build",
+    "web:dev": "cd src/web/client && npm run dev",
+    "web:install": "cd src/web/client && npm install"
   },
   "keywords": [
     "discord",
@@ -30,7 +33,9 @@
     "commander": "^12.1.0",
     "discord-api-types": "^0.37.0",
     "discord.js": "^14.16.3",
-    "express": "^4.21.0"
+    "express": "^4.21.0",
+    "express-session": "^1.18.0",
+    "spiral-web": "^1.0.0"
   },
   "engines": {
     "node": ">=18.0.0"

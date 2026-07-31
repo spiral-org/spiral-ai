@@ -1,18 +1,59 @@
 const http = require('http');
 const express = require('express');
+const session = require('express-session');
 const fs = require('fs');
 const path = require('path');
 const { Logger } = require('../logger');
 
+const DISCORD_API = 'https://discord.com/api/v10';
+
 class SpiralWeb {
-  constructor(runtime) {
+  constructor(runtime, config = {}) {
     this.runtime = runtime;
     this.logger = runtime?.logger?.child('web') || new Logger({ level: 'info' });
     this.app = express();
     this.server = http.createServer(this.app);
-    this.port = process.env.PORT || 3000;
-    this.apiKey = process.env.SPIRAL_WEB_KEY || null;
+    this.port = config.port || process.env.PORT || 3000;
 
+    this.clientId = config.clientId || process.env.DISCORD_CLIENT_ID || '';
+    this.clientSecret = config.clientSecret || process.env.DISCORD_CLIENT_SECRET || '';
+    this.sessionSecret = config.sessionSecret || process.env.SESSION_SECRET || 'spiral-default-secret';
+    this.callbackUrl = config.callbackUrl || `http://localhost:${this.port}/auth/callback`;
+
+    this._sanitizeCache = new Map();
+    this._setupMiddleware();
+    this._setupRoutes();
+  }
+
+  _sanitizeName(name) {
+    if (!name || typeof name !== 'string') return null;
+    if (this._sanitizeCache.has(name)) return this._sanitizeCache.get(name);
+    const sanitized = name.replace(/[^a-zA-Z0-9_-]/g, '');
+    const valid = sanitized !== name || sanitized.length === 0 || sanitized.length > 100 ? null : sanitized;
+    this._sanitizeCache.set(name, valid);
+    return valid;
+  }
+
+  _sanitizeError(error) {
+    const msg = error.message || String(error);
+    return msg.replace(/\/[^\s:]+/g, '[path]');
+  }
+
+  _getConfigPath() {
+    return path.join(process.cwd(), 'spiral.json');
+  }
+
+  _readConfig() {
+    const p = this._getConfigPath();
+    if (!fs.existsSync(p)) return {};
+    return JSON.parse(fs.readFileSync(p, 'utf-8'));
+  }
+
+  _writeConfig(config) {
+    fs.writeFileSync(this._getConfigPath(), JSON.stringify(config, null, 2));
+  }
+
+  _setupMiddleware() {
     this.app.use(express.json({ limit: '1mb' }));
 
     this.app.use((req, res, next) => {
@@ -22,63 +63,145 @@ class SpiralWeb {
       next();
     });
 
-    if (this.apiKey) {
-      this.app.use('/api', (req, res, next) => {
-        const key = req.headers['x-api-key'] || req.query.key;
-        if (key !== this.apiKey) {
-          return res.status(401).json({ success: false, error: 'Unauthorized' });
-        }
-        next();
-      });
+    this.app.use(session({
+      secret: this.sessionSecret,
+      resave: false,
+      saveUninitialized: false,
+      cookie: { maxAge: 7 * 24 * 60 * 60 * 1000 }
+    }));
+
+    this.app.use((req, res, next) => {
+      req.user = req.session?.user || null;
+      next();
+    });
+  }
+
+  _requireAuth(req, res, next) {
+    if (!req.user) {
+      return res.status(401).json({ error: 'Not authenticated' });
     }
-
-    this.app.use(express.static(path.join(__dirname, 'public')));
-
-    this.setupRoutes();
+    next();
   }
 
-  _sanitizeName(name) {
-    if (!name || typeof name !== 'string') return null;
-    const sanitized = name.replace(/[^a-zA-Z0-9_-]/g, '');
-    if (sanitized !== name || sanitized.length === 0 || sanitized.length > 100) return null;
-    if (sanitized.includes('..') || sanitized.startsWith('.')) return null;
-    return sanitized;
-  }
+  _setupRoutes() {
+    // Auth routes
+    this.app.get('/auth/login', (req, res) => {
+      if (!this.clientId || !this.clientSecret) {
+        return res.status(500).json({ error: 'Discord OAuth2 not configured. Set clientSecret in spiral.json.' });
+      }
+      const url = new URL('https://discord.com/api/oauth2/authorize');
+      url.searchParams.set('client_id', this.clientId);
+      url.searchParams.set('redirect_uri', this.callbackUrl);
+      url.searchParams.set('response_type', 'code');
+      url.searchParams.set('scope', 'identify guilds');
+      res.redirect(url.toString());
+    });
 
-  _sanitizeError(error) {
-    const msg = error.message || String(error);
-    return msg.replace(/\/[^\s:]+/g, '[path]');
-  }
+    this.app.get('/auth/callback', async (req, res) => {
+      const { code } = req.query;
+      if (!code) return res.redirect('/');
 
-  setupRoutes() {
+      try {
+        const tokenRes = await fetch(`${DISCORD_API}/oauth2/token`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            client_id: this.clientId,
+            client_secret: this.clientSecret,
+            grant_type: 'authorization_code',
+            code,
+            redirect_uri: this.callbackUrl
+          })
+        });
+        const tokenData = await tokenRes.json();
+        if (tokenData.error) throw new Error(tokenData.error_description || tokenData.error);
+
+        const userRes = await fetch(`${DISCORD_API}/users/@me`, {
+          headers: { Authorization: `Bearer ${tokenData.access_token}` }
+        });
+        const user = await userRes.json();
+
+        const guildsRes = await fetch(`${DISCORD_API}/users/@me/guilds`, {
+          headers: { Authorization: `Bearer ${tokenData.access_token}` }
+        });
+        const guilds = await guildsRes.json();
+
+        req.session.user = user;
+        req.session.guilds = Array.isArray(guilds) ? guilds : [];
+        req.session.accessToken = tokenData.access_token;
+        res.redirect('/');
+      } catch (err) {
+        this.logger.error('web', 'OAuth callback error:', err.message);
+        res.redirect('/?error=auth_failed');
+      }
+    });
+
+    this.app.get('/auth/logout', (req, res) => {
+      req.session.destroy(() => res.redirect('/'));
+    });
+
+    this.app.get('/api/me', (req, res) => {
+      if (!req.user) return res.json({ user: null });
+      res.json({ user: req.user });
+    });
+
+    // Bot status
+    this.app.get('/api/stats', (req, res) => {
+      const running = this.runtime?.client?.isReady() || false;
+      const uptimeMs = this.runtime?.client?.uptime || 0;
+      const hours = Math.floor(uptimeMs / 3600000);
+      const mins = Math.floor((uptimeMs % 3600000) / 60000);
+      const uptime = running ? `${hours}h ${mins}m` : '--';
+
+      let guildCount = 0;
+      let pluginCount = 0;
+      let botName = '--';
+      let botId = '--';
+
+      if (running) {
+        guildCount = this.runtime.client.guilds.cache.size;
+        botName = this.runtime.client.user?.tag || '--';
+        botId = this.runtime.client.user?.id || '--';
+      }
+      if (this.runtime?.pluginManager) {
+        pluginCount = this.runtime.pluginManager.plugins?.size || 0;
+      }
+
+      res.json({ running, uptime, guildCount, pluginCount, botName, botId });
+    });
+
+    this.app.post('/api/restart', (req, res) => {
+      this.logger.info('web', 'Bot restart requested via dashboard');
+      res.json({ ok: true });
+      setTimeout(() => process.exit(0), 500);
+    });
+
+    // Config
     this.app.get('/api/config', (req, res) => {
       try {
-        const configPath = path.join(process.cwd(), 'spiral.json');
-        if (fs.existsSync(configPath)) {
-          const config = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-          res.json({ success: true, config });
-        } else {
-          res.json({ success: true, config: {} });
-        }
+        const configPath = this._getConfigPath();
+        const text = fs.existsSync(configPath) ? fs.readFileSync(configPath, 'utf-8') : '{}';
+        res.json({ text });
       } catch (error) {
-        res.status(500).json({ success: false, error: this._sanitizeError(error) });
+        res.status(500).json({ error: this._sanitizeError(error) });
       }
     });
 
-    this.app.post('/api/config', (req, res) => {
+    this.app.put('/api/config', (req, res) => {
       try {
-        const { config } = req.body;
-        if (!config || typeof config !== 'object' || Array.isArray(config)) {
-          return res.status(400).json({ success: false, error: 'Config must be a JSON object' });
+        const { text } = req.body;
+        if (typeof text !== 'string') {
+          return res.status(400).json({ error: 'text must be a string' });
         }
-        const configPath = path.join(process.cwd(), 'spiral.json');
-        fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
-        res.json({ success: true });
+        JSON.parse(text);
+        this._writeConfig(JSON.parse(text));
+        res.json({ ok: true });
       } catch (error) {
-        res.status(500).json({ success: false, error: this._sanitizeError(error) });
+        res.status(400).json({ error: this._sanitizeError(error) });
       }
     });
 
+    // Plugins
     this.app.get('/api/plugins', (req, res) => {
       try {
         const pluginsDir = path.join(process.cwd(), 'plugins');
@@ -86,119 +209,249 @@ class SpiralWeb {
 
         if (fs.existsSync(pluginsDir)) {
           const entries = fs.readdirSync(pluginsDir, { withFileTypes: true });
-          const folders = entries.filter(e => e.isDirectory() && !e.name.startsWith('.'));
-          for (const folder of folders) {
-            try {
-              const manifestPath = path.join(pluginsDir, folder.name, 'plugin.json');
-              if (fs.existsSync(manifestPath)) {
-                const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
-                plugins.push({ ...manifest, builtin: false, source: 'user' });
-              }
-            } catch {}
+          for (const entry of entries) {
+            if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+            const pluginPath = path.join(pluginsDir, entry.name);
+            const manifestPath = path.join(pluginPath, 'plugin.json');
+
+            let manifest = {};
+            if (fs.existsSync(manifestPath)) {
+              manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+            }
+
+            const files = fs.readdirSync(pluginPath).filter(f => !f.startsWith('.'));
+
+            plugins.push({
+              name: manifest.name || entry.name,
+              desc: manifest.desc || manifest.description || '',
+              type: manifest.type || 'js',
+              enabled: manifest.enabled !== false,
+              files
+            });
           }
         }
 
-        res.json({ success: true, plugins });
+        res.json(plugins);
       } catch (error) {
-        res.status(500).json({ success: false, error: this._sanitizeError(error) });
+        res.status(500).json({ error: this._sanitizeError(error) });
       }
     });
 
     this.app.get('/api/plugins/:name', (req, res) => {
       try {
         const name = this._sanitizeName(req.params.name);
-        if (!name) {
-          return res.status(400).json({ success: false, error: 'Invalid plugin name' });
-        }
+        if (!name) return res.status(400).json({ error: 'Invalid plugin name' });
 
         const pluginPath = path.join(process.cwd(), 'plugins', name);
         if (!fs.existsSync(pluginPath)) {
-          return res.status(404).json({ success: false, error: 'Plugin not found' });
+          return res.status(404).json({ error: 'Plugin not found' });
         }
 
-        const manifest = JSON.parse(fs.readFileSync(path.join(pluginPath, 'plugin.json'), 'utf-8'));
-
-        let configSchema = null;
-        const schemaPath = path.join(pluginPath, 'config.schema.json');
-        if (fs.existsSync(schemaPath)) {
-          configSchema = JSON.parse(fs.readFileSync(schemaPath, 'utf-8'));
+        let manifest = {};
+        const manifestPath = path.join(pluginPath, 'plugin.json');
+        if (fs.existsSync(manifestPath)) {
+          manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
         }
 
-        let config = null;
-        const configPath = path.join(pluginPath, 'config.json');
-        if (fs.existsSync(configPath)) {
-          config = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-        }
+        const files = fs.readdirSync(pluginPath).filter(f => !f.startsWith('.'));
 
-        res.json({ success: true, manifest, configSchema, config });
+        res.json({
+          name: manifest.name || name,
+          desc: manifest.desc || manifest.description || '',
+          type: manifest.type || 'js',
+          enabled: manifest.enabled !== false,
+          files
+        });
       } catch (error) {
-        res.status(500).json({ success: false, error: this._sanitizeError(error) });
+        res.status(500).json({ error: this._sanitizeError(error) });
+      }
+    });
+
+    this.app.post('/api/plugins', (req, res) => {
+      try {
+        const { name, type } = req.body;
+        const sanitizedName = this._sanitizeName(name);
+        if (!sanitizedName) return res.status(400).json({ error: 'Invalid plugin name' });
+
+        const pluginPath = path.join(process.cwd(), 'plugins', sanitizedName);
+        if (fs.existsSync(pluginPath)) {
+          return res.status(409).json({ error: 'Plugin already exists' });
+        }
+
+        fs.mkdirSync(pluginPath, { recursive: true });
+
+        const manifest = {
+          name: sanitizedName,
+          desc: '',
+          type: type || 'js',
+          enabled: true,
+          version: '1.0.0',
+          author: ''
+        };
+        fs.writeFileSync(path.join(pluginPath, 'plugin.json'), JSON.stringify(manifest, null, 2));
+
+        const ext = type === 'spi' ? '.spi' : type === 'dsl' ? '.dsl' : '.js';
+        fs.writeFileSync(path.join(pluginPath, `index${ext}`), '');
+
+        res.json({ ok: true });
+      } catch (error) {
+        res.status(500).json({ error: this._sanitizeError(error) });
+      }
+    });
+
+    this.app.get('/api/plugins/:name/config', (req, res) => {
+      try {
+        const name = this._sanitizeName(req.params.name);
+        if (!name) return res.status(400).json({ error: 'Invalid plugin name' });
+
+        const configPath = path.join(process.cwd(), 'plugins', name, 'config.json');
+        const text = fs.existsSync(configPath) ? fs.readFileSync(configPath, 'utf-8') : '{}';
+        res.json({ text });
+      } catch (error) {
+        res.status(500).json({ error: this._sanitizeError(error) });
       }
     });
 
     this.app.put('/api/plugins/:name/config', (req, res) => {
       try {
         const name = this._sanitizeName(req.params.name);
-        if (!name) {
-          return res.status(400).json({ success: false, error: 'Invalid plugin name' });
-        }
+        if (!name) return res.status(400).json({ error: 'Invalid plugin name' });
 
-        const { config } = req.body;
-        if (!config || typeof config !== 'object' || Array.isArray(config)) {
-          return res.status(400).json({ success: false, error: 'Config must be a JSON object' });
+        const { text } = req.body;
+        if (typeof text !== 'string') {
+          return res.status(400).json({ error: 'text must be a string' });
         }
 
         const pluginPath = path.join(process.cwd(), 'plugins', name);
         if (!fs.existsSync(pluginPath)) {
-          return res.status(404).json({ success: false, error: 'Plugin not found' });
+          return res.status(404).json({ error: 'Plugin not found' });
         }
 
-        const configPath = path.join(pluginPath, 'config.json');
-        fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
-        res.json({ success: true });
+        JSON.parse(text);
+        fs.writeFileSync(path.join(pluginPath, 'config.json'), text);
+        res.json({ ok: true });
       } catch (error) {
-        res.status(500).json({ success: false, error: this._sanitizeError(error) });
+        res.status(400).json({ error: this._sanitizeError(error) });
       }
     });
 
-    this.app.get('/api/status', (req, res) => {
-      res.json({
-        success: true,
-        running: this.runtime?.client?.isReady() || false,
-        uptime: this.runtime?.client?.uptime || 0
-      });
-    });
-
-    this.app.get('/api/plugins/:name/api', (req, res) => {
+    // Plugin file operations
+    this.app.get('/api/plugins/:name/files/:file', (req, res) => {
       try {
         const name = this._sanitizeName(req.params.name);
-        if (!name) {
-          return res.status(400).json({ success: false, error: 'Invalid plugin name' });
+        const file = this._sanitizeName(req.params.file);
+        if (!name || !file) return res.status(400).json({ error: 'Invalid name' });
+
+        const filePath = path.join(process.cwd(), 'plugins', name, file);
+        if (!fs.existsSync(filePath)) {
+          return res.status(404).json({ error: 'File not found' });
         }
 
-        const api = this.runtime?.pluginManager?.getPluginAPI(name);
-        if (api) {
-          res.json({ success: true, api: Object.keys(api) });
-        } else {
-          res.json({ success: true, api: [] });
-        }
+        const content = fs.readFileSync(filePath, 'utf-8');
+        res.json({ content });
       } catch (error) {
-        res.status(500).json({ success: false, error: this._sanitizeError(error) });
+        res.status(500).json({ error: this._sanitizeError(error) });
       }
     });
 
-    this.app.get('/api/hooks', (req, res) => {
+    this.app.put('/api/plugins/:name/files/:file', (req, res) => {
       try {
-        const hooks = {};
-        if (this.runtime?.pluginManager) {
-          const eventNames = this.runtime.pluginManager.eventNames();
-          for (const name of eventNames) {
-            hooks[name] = this.runtime.pluginManager.listenerCount(name);
-          }
+        const name = this._sanitizeName(req.params.name);
+        const file = this._sanitizeName(req.params.file);
+        if (!name || !file) return res.status(400).json({ error: 'Invalid name' });
+
+        const pluginPath = path.join(process.cwd(), 'plugins', name);
+        if (!fs.existsSync(pluginPath)) {
+          return res.status(404).json({ error: 'Plugin not found' });
         }
-        res.json({ success: true, hooks });
+
+        const { content } = req.body;
+        if (typeof content !== 'string') {
+          return res.status(400).json({ error: 'content must be a string' });
+        }
+
+        fs.writeFileSync(path.join(pluginPath, file), content);
+        res.json({ ok: true });
       } catch (error) {
-        res.status(500).json({ success: false, error: this._sanitizeError(error) });
+        res.status(500).json({ error: this._sanitizeError(error) });
+      }
+    });
+
+    this.app.delete('/api/plugins/:name/files/:file', (req, res) => {
+      try {
+        const name = this._sanitizeName(req.params.name);
+        const file = this._sanitizeName(req.params.file);
+        if (!name || !file) return res.status(400).json({ error: 'Invalid name' });
+
+        const filePath = path.join(process.cwd(), 'plugins', name, file);
+        if (!fs.existsSync(filePath)) {
+          return res.status(404).json({ error: 'File not found' });
+        }
+
+        fs.unlinkSync(filePath);
+        res.json({ ok: true });
+      } catch (error) {
+        res.status(500).json({ error: this._sanitizeError(error) });
+      }
+    });
+
+    // Guilds
+    this.app.get('/api/guilds', (req, res) => {
+      if (!req.session?.guilds) {
+        return res.json({ guilds: [] });
+      }
+
+      const botGuilds = new Set();
+      if (this.runtime?.client?.guilds) {
+        for (const [, g] of this.runtime.client.guilds.cache) {
+          botGuilds.add(g.id);
+        }
+      }
+
+      const guilds = req.session.guilds
+        .filter(g => botGuilds.has(g.id))
+        .map(g => ({
+          id: g.id,
+          name: g.name,
+          icon: g.icon,
+          owner: g.owner,
+          permissions: g.permissions,
+          memberCount: g.approximate_member_count || 0
+        }));
+
+      res.json({ guilds });
+    });
+
+    // Logs
+    this.app.get('/api/logs', (req, res) => {
+      const logPath = path.join(process.cwd(), 'logs', 'spiral.log');
+      if (!fs.existsSync(logPath)) {
+        return res.json({ lines: [] });
+      }
+
+      try {
+        let content = fs.readFileSync(logPath, 'utf-8');
+        const lines = content.split('\n').filter(Boolean).slice(-200);
+        const parsed = lines.map(line => {
+          const match = line.match(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z \[(\w+)\] (.+)$/);
+          if (match) {
+            return { time: line.substring(0, 24), level: match[1].toUpperCase(), message: match[2] };
+          }
+          return { time: '', level: 'INFO', message: line };
+        });
+        res.json({ lines: parsed });
+      } catch {
+        res.json({ lines: [] });
+      }
+    });
+
+    // SPA fallback
+    this.app.get('*', (req, res) => {
+      const indexPath = path.join(__dirname, '..', '..', '..', 'public', 'index.html');
+      if (fs.existsSync(indexPath)) {
+        res.sendFile(indexPath);
+      } else {
+        res.status(404).json({ error: 'Frontend not built. Run: cd spiral-web && npm run build' });
       }
     });
   }
@@ -213,7 +466,7 @@ class SpiralWeb {
     });
 
     this.server.listen(this.port, () => {
-      this.logger.info('web', `Spiralcord Web Manager running at http://localhost:${this.port}`);
+      this.logger.info('web', `Spiral Dashboard running at http://localhost:${this.port}`);
     });
   }
 
