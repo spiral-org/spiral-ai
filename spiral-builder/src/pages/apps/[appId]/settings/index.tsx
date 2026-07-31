@@ -1,0 +1,41 @@
+import AppLayout from "@/components/app/AppLayout";
+import AppSettingsAppearance from "@/components/app/AppSettingsAppearance";
+
+import AppSettingsControls from "@/components/app/AppSettingsControls";
+import AppSettingsCredentials from "@/components/app/AppSettingsCredentials";
+import AppSettingsDelete from "@/components/app/AppSettingsDelete";
+import AppSettingsPresence from "@/components/app/AppSettingsPresence";
+import { Separator } from "@/components/ui/separator";
+
+const breadcrumbs = [
+  {
+    label: "Plugin Settings",
+  },
+];
+
+export default function AppSettingsPage() {
+  return (
+    <AppLayout title="Plugin Settings" breadcrumbs={breadcrumbs}>
+      <div className="flex flex-col md:flex-row justify-between items-end space-y-5 md:space-y-0">
+        <div>
+          <h1 className="text-lg font-semibold md:text-2xl mb-1">
+            Plugin Settings
+          </h1>
+          <p className="text-muted-foreground text-sm">
+            Configure your app settings here. This is where you can manage your
+            collaborators and other app settings.
+          </p>
+        </div>
+      </div>
+      <Separator className="my-8" />
+      <div className="grid gap-6">
+        <AppSettingsControls />
+        <AppSettingsAppearance />
+        <AppSettingsPresence />
+        <AppSettingsCredentials />
+
+        <AppSettingsDelete />
+      </div>
+    </AppLayout>
+  );
+}

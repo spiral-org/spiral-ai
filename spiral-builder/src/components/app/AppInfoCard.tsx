@@ -1,0 +1,72 @@
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { useAppStateStatusQuery, useUserQuery } from "@/lib/api/queries";
+import { useApp, useResponseData } from "@/lib/hooks/api";
+import { formatDate } from "@/lib/utils";
+import { CopyIcon } from "lucide-react";
+import { useCallback } from "react";
+import { Button } from "../ui/button";
+import { Separator } from "../ui/separator";
+
+export default function AppInfoCard() {
+  const app = useApp();
+
+  const ownerUser = useResponseData(useUserQuery(app?.owner_user_id));
+
+  const appStatus = useResponseData(useAppStateStatusQuery(app?.id));
+
+  const copyAppId = useCallback(() => {
+    navigator.clipboard.writeText(app?.id || "");
+  }, [app?.id]);
+
+  return (
+    <Card className="overflow-hidden">
+      <CardHeader className="flex flex-row items-start bg-muted/50">
+        <div className="grid gap-0.5">
+          <CardTitle className="text-lg">
+            {app?.name || "Unknown App"}
+          </CardTitle>
+          <CardDescription className="group flex items-center gap-2">
+            {app?.id}
+
+            <Button
+              size="icon"
+              variant="outline"
+              className="h-6 w-6 opacity-0 transition-opacity group-hover:opacity-100"
+              onClick={copyAppId}
+            >
+              <CopyIcon className="h-3 w-3" />
+              <span className="sr-only">Copy App ID</span>
+            </Button>
+          </CardDescription>
+        </div>
+      </CardHeader>
+      <CardContent className="p-6 text-sm">
+        <div className="grid gap-3">
+          <div className="font-semibold">Plugin Details</div>
+          <ul className="grid gap-3">
+            <li className="flex items-center justify-between">
+              <span className="text-muted-foreground">Created At</span>
+              <span>{app ? formatDate(new Date(app.created_at)) : null}</span>
+            </li>
+            <li className="flex items-center justify-between">
+              <span className="text-muted-foreground">Last Updated At</span>
+              <span>{app ? formatDate(new Date(app.updated_at)) : null}</span>
+            </li>
+            <li className="flex items-center justify-between">
+              <span className="text-muted-foreground">Owned By</span>
+              <span>
+                {ownerUser ? ownerUser.display_name : app?.owner_user_id}
+              </span>
+            </li>
+          </ul>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
