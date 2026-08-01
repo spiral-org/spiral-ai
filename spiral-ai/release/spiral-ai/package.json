@@ -1,0 +1,27 @@
+{
+  "name": "spiral-ai",
+  "version": "0.1.0",
+  "description": "Spiral AI - AI-powered development assistant",
+  "license": "MIT",
+  "bin": {
+    "spiral-ai": "./bin/spiral-ai"
+  },
+  "files": [
+    "bin/",
+    "skills/",
+    "contexts/",
+    "postinstall.mjs"
+  ],
+  "scripts": {
+    "postinstall": "node postinstall.mjs"
+  },
+  "keywords": [
+    "ai",
+    "development",
+    "assistant",
+    "coding"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
