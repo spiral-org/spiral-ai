@@ -67,7 +67,18 @@ export default function EventListenerListEntry({
   }, [deleteMutation]);
 
   const toggleEnabled = useCallback(() => {
-    updateEnabledMutation.mutate({ enabled: !listener.enabled });
+    updateEnabledMutation.mutate(
+      { enabled: !listener.enabled },
+      {
+        onSuccess(res: any) {
+          if (!res.success) {
+            toast.error(
+              `Failed to update event listener: ${res.error.message} (${res.error.code})`
+            );
+          }
+        },
+      }
+    );
   }, [updateEnabledMutation, listener.enabled]);
 
   return (

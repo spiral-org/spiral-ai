@@ -21,6 +21,7 @@ import { useRouter } from "next/router";
 import ThemeSwitch from "../common/ThemeSwitch";
 import { toast } from "sonner";
 import AppDisabledPopup from "./AppDisabledPopup";
+import { Skeleton } from "../ui/skeleton";
 
 interface Props {
   breadcrumbs?: {
@@ -58,7 +59,7 @@ export default function AppLayout({ children, ...props }: Props) {
         href: "/apps",
       },
       {
-        label: app?.name || "Unknown App",
+        label: app?.name || (app === undefined ? <Skeleton className="h-4 w-24 inline-block" /> : "Unknown App"),
         href: props.breadcrumbs?.length ? `/apps/[appId]` : undefined,
       },
       ...(props.breadcrumbs || []),

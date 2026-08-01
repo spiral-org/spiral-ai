@@ -5,9 +5,14 @@ import AutoAnimate from "../common/AutoAnimate";
 import { useMessages } from "@/lib/hooks/api";
 import MessageListEntry from "./MessageListEntry";
 import MessageCreateDialog from "./MessageCreateDialog";
+import { toast } from "sonner";
 
 export default function MessageList() {
-  const messages = useMessages();
+  const messages = useMessages((res) => {
+    if (!res.success) {
+      toast.error(`Failed to load messages: ${res.error.message}`);
+    }
+  });
 
   const messageCreateButton = (
     <MessageCreateDialog>

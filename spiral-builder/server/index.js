@@ -580,7 +580,9 @@ app.use(express.static(OUT_DIR, { index: "index.html" }));
 
 // SPA fallback — serve index.html for all non-API, non-file routes
 app.use((req, res) => {
-  res.sendFile(path.join(OUT_DIR, "index.html"));
+  res.sendFile(path.join(OUT_DIR, "index.html"), (err) => {
+    if (err) res.status(404).json({ success: false, error: { code: "not_found", message: "Not found" } });
+  });
 });
 
 app.listen(PORT, () => {

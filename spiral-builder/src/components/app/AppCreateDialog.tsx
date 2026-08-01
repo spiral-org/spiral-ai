@@ -22,6 +22,7 @@ import { useAppCreateMutation } from "@/lib/api/mutations";
 import { toast } from "sonner";
 import { setValidationErrors } from "@/lib/form";
 import LoadingButton from "../common/LoadingButton";
+import { useRouter } from "next/router";
 
 interface FormFields {
   name: string;
@@ -29,6 +30,7 @@ interface FormFields {
 
 export default function AppCreateDialog({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const router = useRouter();
 
   const createMutation = useAppCreateMutation();
   const form = useForm<FormFields>({
@@ -45,6 +47,14 @@ export default function AppCreateDialog({ children }: { children: ReactNode }) {
         if (res.success) {
           toast.success("Plugin created!");
           setOpen(false);
+          setTimeout(
+            () =>
+              router.push({
+                pathname: "/apps/[appId]",
+                query: { appId: res.data.id },
+              }),
+            500
+          );
         } else {
           if (res.error.code === "validation_failed") {
             setValidationErrors(form, res.error.data);

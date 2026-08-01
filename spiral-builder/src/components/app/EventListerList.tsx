@@ -5,9 +5,14 @@ import { useEventListeners } from "@/lib/hooks/api";
 import EventListenerListEntry from "./EventListenerListEntry";
 import AppEmptyPlaceholder from "./AppEmptyPlaceholder";
 import EventListenerCreateDialog from "./EventListenerCreateDialog";
+import { toast } from "sonner";
 
 export default function EventListenerList() {
-  const listeners = useEventListeners();
+  const listeners = useEventListeners((res) => {
+    if (!res.success) {
+      toast.error(`Failed to load event listeners: ${res.error.message}`);
+    }
+  });
 
   const listenerCreateButton = (
     <EventListenerCreateDialog>

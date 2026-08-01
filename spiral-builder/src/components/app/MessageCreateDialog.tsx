@@ -23,6 +23,7 @@ import { setValidationErrors } from "@/lib/form";
 import LoadingButton from "../common/LoadingButton";
 import { useAppId } from "@/lib/hooks/params";
 import { useMessageCreateMutation } from "@/lib/api/mutations";
+import { useRouter } from "next/router";
 
 interface FormFields {
   name: string;
@@ -59,6 +60,7 @@ export default function MessageCreateDialog({
   onMessageCreated?: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const router = useRouter();
 
   const appId = useAppId();
 
@@ -88,6 +90,15 @@ export default function MessageCreateDialog({
 
             if (onMessageCreated) {
               onMessageCreated(res.data.id);
+            } else {
+              setTimeout(
+                () =>
+                  router.push({
+                    pathname: "/apps/[appId]/messages/[messageId]",
+                    query: { appId, messageId: res.data.id },
+                  }),
+                500
+              );
             }
           } else {
             if (res.error.code === "validation_failed") {

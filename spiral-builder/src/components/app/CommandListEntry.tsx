@@ -63,9 +63,18 @@ export default function CommandListEntry({ command }: { command: Command }) {
   }, [deleteMutation]);
 
   const toggleEnabled = useCallback(() => {
-    updateEnabledMutation.mutate({
-      enabled: !command.enabled,
-    });
+    updateEnabledMutation.mutate(
+      { enabled: !command.enabled },
+      {
+        onSuccess(res: any) {
+          if (!res.success) {
+            toast.error(
+              `Failed to update command: ${res.error.message} (${res.error.code})`
+            );
+          }
+        },
+      }
+    );
   }, [updateEnabledMutation, command.enabled]);
 
   const changesDeployed = useMemo(

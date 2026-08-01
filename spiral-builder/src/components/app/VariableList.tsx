@@ -5,9 +5,14 @@ import AutoAnimate from "../common/AutoAnimate";
 import { useVariables } from "@/lib/hooks/api";
 import VariableListEntry from "./VariableListEntry";
 import VariableCreateDialog from "./VariableCreateDialog";
+import { toast } from "sonner";
 
 export default function VariableList() {
-  const variables = useVariables();
+  const variables = useVariables((res) => {
+    if (!res.success) {
+      toast.error(`Failed to load variables: ${res.error.message}`);
+    }
+  });
 
   const variableCreateButton = (
     <VariableCreateDialog>

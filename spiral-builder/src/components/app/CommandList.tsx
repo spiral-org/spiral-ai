@@ -7,9 +7,14 @@ import CommandCreateDialog from "./CommandCreateDialog";
 import { useCommands } from "@/lib/hooks/api";
 import { CommandDeployDialog } from "./CommandDeployDialog";
 import { useState } from "react";
+import { toast } from "sonner";
 
 export default function CommandList() {
-  const commands = useCommands();
+  const commands = useCommands((res) => {
+    if (!res.success) {
+      toast.error(`Failed to load commands: ${res.error.message}`);
+    }
+  });
 
   const cmdCreateButton = (
     <CommandCreateDialog>

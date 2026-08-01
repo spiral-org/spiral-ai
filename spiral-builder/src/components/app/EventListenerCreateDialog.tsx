@@ -21,6 +21,7 @@ import {
 import { useForm } from "react-hook-form";
 import { useEventListenerCreateMutation } from "@/lib/api/mutations";
 import { toast } from "sonner";
+import { setValidationErrors } from "@/lib/form";
 import LoadingButton from "../common/LoadingButton";
 import { useAppId } from "@/lib/hooks/params";
 import { getUniqueId } from "@/lib/utils";
@@ -83,9 +84,13 @@ export default function EventListenerCreateDialog({
               500
             );
           } else {
-            toast.error(
-              `Failed to create event listener: ${res.error.message} (${res.error.code})`
-            );
+            if (res.error.code === "validation_failed") {
+              setValidationErrors(form, res.error.data);
+            } else {
+              toast.error(
+                `Failed to create event listener: ${res.error.message} (${res.error.code})`
+              );
+            }
           }
         },
       }
