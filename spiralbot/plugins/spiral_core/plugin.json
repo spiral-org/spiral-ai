@@ -1,7 +1,0 @@
-{
-  "name": "spiral_core",
-  "version": "1.0.0",
-  "description": "Core commands: ping, help, info",
-  "author": "SpiralCord",
-  "collision_policy": "last-wins"
-}

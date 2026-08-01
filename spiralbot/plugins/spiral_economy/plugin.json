@@ -1,7 +1,0 @@
-{
-  "name": "spiral_economy",
-  "version": "1.0.0",
-  "description": "Currency system with config and database (SpiralScript demo)",
-  "author": "SpiralCord",
-  "collision_policy": "last-wins"
-}

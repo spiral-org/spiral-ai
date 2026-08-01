@@ -1,7 +1,0 @@
-{
-  "name": "spiral_greetings",
-  "version": "1.0.0",
-  "description": "Greeting commands and hooks demo",
-  "author": "SpiralCord",
-  "collision_policy": "last-wins"
-}
